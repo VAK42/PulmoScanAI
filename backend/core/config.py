@@ -13,7 +13,13 @@ class Settings(BaseSettings):
   redis_url: str = "redis://redis:6379/0"
   access_token_expire_minutes: int = 30
   refresh_token_expire_days: int = 7
-  model_path: str = "mlModels/retinanet.pth"
+  det_model_path: str = "mlModels/retinanet.pth"
+  cls_model_path: str = "mlModels/cls.pth"
+  det_patch_size_x: int = 128
+  det_patch_size_y: int = 128
+  det_patch_size_z: int = 128
+  det_nms_thr: float = 0.1
+  patch_size: int = 64
   class Config:
     env_file = ".env"
     env_file_encoding = "utf-8"
