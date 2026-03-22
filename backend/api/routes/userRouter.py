@@ -34,9 +34,16 @@ async def changePassword(request: ChangePasswordRequest, user: User = Depends(ge
   return {"detail": "Password Changed Successfully!"}
 @router.get("/usage", response_model=UsageResponse)
 async def getUsage(user: User = Depends(getCurrentUser)):
+  planLimits = {
+      "basic": 2,
+      "pro": 50,
+      "ultra": 200,
+      "enterprise": 999999
+  }
+  dailyLimit = planLimits.get(getattr(user, "subscriptionPlan", "basic"), 2)
   return UsageResponse(
     scansUsedToday=user.scansUsedToday,
     scansUsedThisMonth=user.scansUsedThisMonth,
-    dailyLimit=2,
+    dailyLimit=dailyLimit,
     monthlyLimit=999999
   )

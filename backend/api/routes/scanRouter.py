@@ -27,31 +27,31 @@ async def uploadScan(
   user: User = Depends(getCurrentUser),
   db: AsyncSession = Depends(getDb)
 ):
-  allowedExtensions = [".dcm"]
   filename = file.filename or "unknown"
-  ext = ""
-  if filename.endswith(".nii.gz"):
-    ext = ".nii.gz"
-  else:
-    ext = os.path.splitext(filename)[1].lower()
-  if ext not in allowedExtensions:
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported File Format: {ext}")
+  ext = os.path.splitext(filename)[1].lower()
+  if ext != ".dcm":
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported File Format! Only DICOM (.dcm) Files Are Allowed!")
   today = date.today()
   if user.lastScanResetDate != today:
     user.scansUsedToday = 0
     user.lastScanResetDate = today
-  if user.scansUsedToday >= 2:
-    raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Daily Limit Reached!")
+  planLimits = {
+      "basic": 2,
+      "pro": 50,
+      "ultra": 200,
+      "enterprise": 999999
+  }
+  dailyLimit = planLimits.get(getattr(user, "subscriptionPlan", "basic"), 2)
+  if user.scansUsedToday >= dailyLimit:
+    raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=f"Daily Limit Reached For {getattr(user, 'subscriptionPlan', 'basic').capitalize()} Plan!")
   fileContent = await file.read()
-  if len(fileContent) > 500 * 1024 * 1024:
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File Size Exceeds 500MB Limit!")
+  if len(fileContent) > 2 * 1024 * 1024:
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File Size Exceeds 2MB Limit!")
   tmpDir = tempfile.mkdtemp()
   localPath = os.path.join(tmpDir, filename)
   with open(localPath, "wb") as f:
     f.write(fileContent)
-  fileFormat = ext.replace(".", "")
-  if fileFormat == "gz":
-    fileFormat = "nii.gz"
+  fileFormat = "dcm"
   storagePath = f"scans/{user.id}/{filename}"
   await storageService.uploadFile(localPath, storagePath)
   os.remove(localPath)

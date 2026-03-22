@@ -9,6 +9,7 @@ class User(Base):
   passwordHash = Column(String(255), nullable=False)
   fullName = Column(String(100), nullable=False)
   role = Column(String(20), default="user")
+  subscriptionPlan = Column(String(20), default="basic")
   scansUsedToday = Column(Integer, default=0)
   scansUsedThisMonth = Column(Integer, default=0)
   lastScanResetDate = Column(Date, nullable=True)

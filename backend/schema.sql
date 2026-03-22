@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS "users" (
   "passwordHash" VARCHAR(255) NOT NULL,
   "fullName" VARCHAR(100) NOT NULL,
   "role" VARCHAR(20) DEFAULT 'user',
+  "subscriptionPlan" VARCHAR(20) DEFAULT 'basic',
   "scansUsedToday" INTEGER DEFAULT 0,
   "scansUsedThisMonth" INTEGER DEFAULT 0,
   "lastScanResetDate" DATE,
