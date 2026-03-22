@@ -9,7 +9,7 @@ export const vi = {
   "hero.title1": "Phát Hiện Ung Thư Phổi",
   "hero.title2": "Trước Khi Quá Muộn",
   "hero.desc": "Tải Lên Bản Quét DICOM Của Bạn Để Nhận Ngay Kết Quả Phát Hiện Nốt Sần Bằng AI, Mô Phỏng 3D, Đánh Giá Rủi Ro & Khuyến Nghị Lâm Sàng",
-  "hero.ctaPrimary": "Dùng Thử Miền Phí",
+  "hero.ctaPrimary": "Dùng Thử Miễn Phí",
   "hero.ctaSecondary": "Khám Phá Tính Năng",
   "stats.accuracy.val": "99.2%",
   "stats.accuracy.label": "Độ Chính Xác",

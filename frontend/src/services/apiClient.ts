@@ -1,6 +1,6 @@
 import axios from "axios";
 import { useAuthStore } from "@/store/authStore";
-export const baseUrl = "http://localhost:8000";
+export const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 const apiClient = axios.create({
   baseURL: baseUrl,
   headers: {
