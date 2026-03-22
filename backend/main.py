@@ -1,4 +1,4 @@
-from api.routes import authRouter, scanRouter, userRouter, adminRouter
+from api.routes import authRouter, scanRouter, userRouter, adminRouter, paymentRouter
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
@@ -20,6 +20,7 @@ app.include_router(authRouter.router)
 app.include_router(scanRouter.router)
 app.include_router(userRouter.router)
 app.include_router(adminRouter.router)
+app.include_router(paymentRouter.router)
 @app.exception_handler(RateLimitExceeded)
 async def rateLimitHandler(request: Request, exc: RateLimitExceeded):
   return JSONResponse(status_code=429, content={"detail": "Rate Limit Exceeded"})
