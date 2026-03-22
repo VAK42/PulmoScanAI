@@ -18,6 +18,7 @@ class Settings(BaseSettings):
   supabase_url: str
   frontend_url: str
   database_url: str
+  admin_email: str
   patch_size: int
   smtp_user: str
   redis_url: str

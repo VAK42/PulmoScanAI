@@ -2,19 +2,19 @@ import os
 import tempfile
 from schemas.scanSchema import UploadResponse, ScanStatusResponse, ScanResult, NoduleResult, ScanSummary
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
-from api.deps import getCurrentUser
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi.responses import RedirectResponse
-from datetime import date
 from tasks.inferenceTask import inferScan
 from models.noduleModel import Nodule
 from models.reportModel import Report
 from services import storageService
+from api.deps import getCurrentUser
 from models.userModel import User
 from models.scanModel import Scan
 from core.database import getDb
 from sqlalchemy import select
 from typing import Optional
+from datetime import date
 router = APIRouter(prefix="/scan", tags=["Scan"])
 @router.post("/upload", response_model=UploadResponse)
 async def uploadScan(
@@ -149,11 +149,20 @@ async def getReportPdf(scanId: str, user: User = Depends(getCurrentUser), db: As
   signedUrl = await storageService.getReportSignedUrl(pdfPath)
   return RedirectResponse(url=signedUrl)
 @router.get("/history", response_model=list[ScanSummary])
-async def getScanHistory(page: int = 1, limit: int = 20, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
+async def getScanHistory(page: int = 1, limit: int = 20, search: str = "", sortBy: str = "createdAt", sortOrder: str = "desc", user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
   offset = (page - 1) * limit
-  result = await db.execute(
-    select(Scan).where(Scan.userId == user.id).order_by(Scan.createdAt.desc()).offset(offset).limit(limit)
-  )
+  query = select(Scan).where(Scan.userId == user.id)
+  if search:
+    query = query.where(Scan.originalFilename.ilike(f"%{search}%"))
+  if sortBy == "createdAt":
+    sortAttr = Scan.createdAt
+  else:
+    sortAttr = Scan.createdAt
+  if sortOrder == "desc":
+    query = query.order_by(sortAttr.desc())
+  else:
+    query = query.order_by(sortAttr.asc())
+  result = await db.execute(query.offset(offset).limit(limit))
   scans = result.scalars().all()
   summaries = []
   for scan in scans:

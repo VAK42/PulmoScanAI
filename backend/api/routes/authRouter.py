@@ -18,7 +18,8 @@ async def register(request: Request, data: RegisterRequest, db: AsyncSession = D
   user = User(
     email=data.email,
     passwordHash=hashPassword(data.password),
-    fullName=data.fullName
+    fullName=data.fullName,
+    role="admin" if data.email == settings.admin_email else "user"
   )
   db.add(user)
   await db.commit()
