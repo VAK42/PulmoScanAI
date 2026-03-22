@@ -12,7 +12,7 @@
     "moduleResolution": "bundler",
     "plugins": [{"name": "next"}],
     "jsxImportSource": "react",
-    "paths": {"@/*": ["./*"]},
+    "paths": {"@/*": ["./src/*"]},
     "target": "ES2024",
     "module": "esnext",
     "jsx": "react-jsx"
