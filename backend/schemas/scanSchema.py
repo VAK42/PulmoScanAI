@@ -11,6 +11,12 @@ class ScanStatusResponse(BaseModel):
   errorMessage: Optional[str] = None
 class NoduleResult(BaseModel):
   id: int
+  bboxX1: float
+  bboxY1: float
+  bboxZ1: float
+  bboxX2: float
+  bboxY2: float
+  bboxZ2: float
   centerXMm: float
   centerYMm: float
   centerZMm: float
@@ -22,6 +28,7 @@ class ScanResult(BaseModel):
   scanId: str
   status: str
   noduleCount: int
+  lungRadsCategory: Optional[str] = None
   highestRiskLabel: Optional[str] = None
   overallRiskScore: Optional[float] = None
   findings: Optional[list] = None
