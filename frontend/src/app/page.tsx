@@ -4,7 +4,7 @@ import { Activity, Shield, Zap, CheckCircle2, ChevronRight, Stethoscope, Layers,
 import { useState } from "react";
 import { useI18nStore } from "@/store/i18nStore";
 import { baseUrl } from "@/services/apiClient";
-import heroBg from "@/assets/0.jpeg";
+
 export default function Home() {
   const { t } = useI18nStore();
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
@@ -44,15 +44,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 transition-colors">
       <section className="relative px-6 pt-44 pb-32 -mt-20 overflow-hidden flex flex-col items-center text-center">
-        <div 
-          className="absolute inset-0 z-0" 
-          style={{ 
-            backgroundImage: `url(${heroBg})`, 
-            backgroundSize: 'cover', 
-            backgroundPosition: 'center',
-            backgroundAttachment: 'fixed'
-          }} 
-        />
+        <img src="/0.jpeg" alt="0" className="absolute inset-0 w-full h-full object-cover object-center z-0 pointer-events-none" />
         <div className="absolute inset-0 bg-slate-900/70 z-0" />
         <div className="relative z-10 w-full flex flex-col items-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 text-sm mb-8 animate-fade-in border border-teal-200 dark:border-teal-800">
