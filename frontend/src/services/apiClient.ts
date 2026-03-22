@@ -1,7 +1,8 @@
 import axios from "axios";
 import { useAuthStore } from "@/store/authStore";
+export const baseUrl = "http://localhost:8000";
 const apiClient = axios.create({
-  baseURL: "http://localhost:8000",
+  baseURL: baseUrl,
   headers: {
     "Content-Type": "application/json"
   }
@@ -22,7 +23,7 @@ apiClient.interceptors.response.use(
       const refreshToken = useAuthStore.getState().refreshToken;
       if (refreshToken) {
         try {
-          const response = await axios.post(`http://localhost:8000/auth/refresh`,{ refreshToken });
+          const response = await axios.post(`${baseUrl}/auth/refresh`,{ refreshToken });
           const { accessToken: newAccessToken, refreshToken: newRefreshToken } = response.data;
           useAuthStore.getState().setTokens(newAccessToken, newRefreshToken);
           originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
@@ -42,5 +43,5 @@ apiClient.interceptors.response.use(
     }
     return Promise.reject(error);
   }
-);
+)
 export default apiClient;

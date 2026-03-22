@@ -19,6 +19,7 @@ export const en = {
   "stats.uptime.label": "Platform Uptime",
   "features.heading": "Complete CT Analysis Suite",
   "features.subheading": "Everything You Need To Confidently Process & Review Pulmonary Imaging",
+  "features.description": "Our Platform Exclusively Supports DICOM Formats & Operates As A Highly Accurate AI Doctor Assistant For Radiologists",
   "features.f1.title": "Native DICOM Support",
   "features.f1.desc": "Upload Standard DICOM Directories Seamlessly",
   "features.f1.more": "We Exclusively Accept Native DICOM Directory Inputs. Medical Imagery Is Loaded & Processed Preserving The Critical Physical Origin Mapping & Voxel Spacing Necessary For True Clinical Context",
@@ -179,4 +180,4 @@ export const en = {
   "admin.table.role": "Role",
   "admin.table.joined": "Joined",
   "footer.copyright": "© 2026 PulmoScan AI"
-};
+}

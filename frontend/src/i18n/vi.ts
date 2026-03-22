@@ -19,6 +19,7 @@ export const vi = {
   "stats.uptime.label": "Thời Gian Hoạt Động",
   "features.heading": "Bộ Công Cụ Phân Tích CT Hoàn Chỉnh",
   "features.subheading": "Mọi Thứ Bạn Cần Để Tự Tin Xử Lý Hình Ảnh Phổi",
+  "features.description": "Nền Tảng Của Chúng Tôi Chỉ Hỗ Trợ Định Dạng DICOM & Hoạt Động Như Một Trợ Lý Bác Sĩ AI Chính Xác Cho Các Chuyên Gia Chẩn Đoán Hình Ảnh",
   "features.f1.title": "Hỗ Trợ DICOM Gốc",
   "features.f1.desc": "Tải Thư Mục DICOM Một Cách Mượt Mà",
   "features.f1.more": "Chúng Tôi Hỗ Trợ Duy Nhất Đầu Vào Từ Thư Mục DICOM. Hình Ảnh Y Khoa Được Tải & Xử Lý Với Không Gian Tọa Độ Gốc Để Đảm Bảo Ngữ Cảnh Lâm Sàng Chính Xác",
@@ -179,4 +180,4 @@ export const vi = {
   "admin.table.role": "Vai Trò",
   "admin.table.joined": "Tham Gia",
   "footer.copyright": "© 2026 PulmoScan AI"
-};
+}
