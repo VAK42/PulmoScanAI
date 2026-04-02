@@ -22,4 +22,4 @@ export const useI18nStore = create<I18nStore>()(
     }),
     { name: "i18nStorage" }
   )
-);
+)

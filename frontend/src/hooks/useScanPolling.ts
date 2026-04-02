@@ -37,4 +37,4 @@ export const useScanPolling = (scanId: string | null) => {
     }
   }, [currentStatus]);
   return { currentStatus, isPolling, errorMessage };
-};
+}

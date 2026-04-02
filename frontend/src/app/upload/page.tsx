@@ -1,34 +1,61 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { getPatients, Patient } from "@/services/patientService";
 import { uploadScan } from "@/services/scanService";
 import { useI18nStore } from "@/store/i18nStore";
+import { useAuthStore } from "@/store/authStore";
 import UploadZone from "@/components/uploadZone/UploadZone";
+import Link from "next/link";
 export default function UploadPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [patientAge, setPatientAge] = useState("");
-  const [patientGender, setPatientGender] = useState("");
-  const [smokingHistory, setSmokingHistory] = useState(false);
-  const [smokingYears, setSmokingYears] = useState("");
-  const [familyHistory, setFamilyHistory] = useState(false);
+  const [scanType, setScanType] = useState<"3d" | "2d">("3d");
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [selectedPatientId, setSelectedPatientId] = useState("");
+  const [loadingPatients, setLoadingPatients] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [error, setError] = useState("");
+  const [mounted, setMounted] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { t } = useI18nStore();
+  const { user } = useAuthStore();
+  const has2DAnalysis = user?.features?.includes("2dAnalysis");
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+  useEffect(() => {
+    if (!mounted) return;
+    const fetchPatients = async () => {
+      try {
+        const data = await getPatients();
+        setPatients(data);
+        const queryPatientId = searchParams.get("patientId");
+        if (queryPatientId && data.some(p => p.id === queryPatientId)) {
+          setSelectedPatientId(queryPatientId);
+        }
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoadingPatients(false);
+      }
+    };
+    fetchPatients();
+  }, [searchParams, mounted]);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) return;
+    if (!selectedPatientId) {
+      setError(t("up.errorSelectPatient"));
+      return;
+    }
     setError("");
     setUploading(true);
     try {
       const formData = new FormData();
       formData.append("file", selectedFile);
-      if (patientAge) formData.append("patientAge", patientAge);
-      if (patientGender) formData.append("patientGender", patientGender);
-      formData.append("smokingHistory", String(smokingHistory));
-      if (smokingYears) formData.append("smokingYears", smokingYears);
-      formData.append("familyHistory", String(familyHistory));
+      formData.append("patientId", selectedPatientId);
       const result = await uploadScan(formData);
       router.push(`/result/${result.scanId}`);
     } catch (err: unknown) {
@@ -38,85 +65,68 @@ export default function UploadPage() {
       setUploading(false);
     }
   };
+  if (!mounted) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
+        <div className="w-12 h-12 border-4 border-teal-500/30 border-t-teal-600 dark:border-t-teal-400 rounded-full animate-spin" />
+      </div>
+    )
+  }
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 transition-colors py-12">
       <main className="max-w-3xl mx-auto px-6 animate-fade-in">
-        <h1 className="text-3xl text-slate-900 dark:text-white mb-2">{t("up.title")}</h1>
-        <p className="text-slate-500 dark:text-slate-400 mb-8 ">{t("up.subtitle")}</p>
+        <h1 className="text-3xl md:text-4xl text-slate-900 dark:text-white mb-2 tracking-tight animate-slide-up">{t("up.title")}</h1>
+        <p className="text-slate-500 dark:text-slate-400 mb-8 animate-slide-up" style={{ animationDelay: "100ms" }}>{t("up.subtitle")}</p>
         {error && (
-          <div className="mb-6 p-4 rounded bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50 text-red-600 dark:text-red-400 text-sm ">
+          <div className="mb-6 p-4 rounded bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50 text-red-600 dark:text-red-400 text-sm">
             {error}
           </div>
         )}
         <form onSubmit={handleSubmit} className="space-y-8">
-          <UploadZone onFileSelect={setSelectedFile} />
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm transition-colors">
-            <h3 className="text-lg text-slate-900 dark:text-white mb-6">{t("up.patient")}</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <label htmlFor="patientAge" className="block text-sm text-slate-700 dark:text-slate-300 mb-2">{t("up.age")}</label>
-                <input
-                  id="patientAge"
-                  type="number"
-                  value={patientAge}
-                  onChange={(e) => setPatientAge(e.target.value)}
-                  className="w-full px-4 py-3 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 transition-all "
-                  placeholder="45"
-                />
-              </div>
-              <div>
-                <label htmlFor="patientGender" className="block text-sm text-slate-700 dark:text-slate-300 mb-2">{t("up.gender")}</label>
-                <select
-                  id="patientGender"
-                  value={patientGender}
-                  onChange={(e) => setPatientGender(e.target.value)}
-                  className="w-full px-4 py-3 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 transition-all appearance-none"
-                >
-                  <option value="">{t("up.gender.select")}</option>
-                  <option value="male">{t("up.gender.m")}</option>
-                  <option value="female">{t("up.gender.f")}</option>
-                  <option value="other">{t("up.gender.o")}</option>
-                </select>
-              </div>
-              <div className="flex items-center gap-3 md:col-span-2 bg-slate-50 dark:bg-slate-950 p-4 rounded border border-slate-200 dark:border-slate-800">
-                <input
-                  id="smokingHistory"
-                  type="checkbox"
-                  checked={smokingHistory}
-                  onChange={(e) => setSmokingHistory(e.target.checked)}
-                  className="w-5 h-5 rounded border-slate-300 dark:border-slate-700 text-teal-600 focus:ring-teal-500 bg-white dark:bg-slate-900 transition-colors"
-                />
-                <label htmlFor="smokingHistory" className="text-sm text-slate-700 dark:text-slate-300">{t("up.smoke")}</label>
-              </div>
-              {smokingHistory && (
-                <div className="md:col-span-2 animate-fade-in">
-                  <label htmlFor="smokingYears" className="block text-sm text-slate-700 dark:text-slate-300 mb-2">{t("up.smokeYears")}</label>
-                  <input
-                    id="smokingYears"
-                    type="number"
-                    value={smokingYears}
-                    onChange={(e) => setSmokingYears(e.target.value)}
-                    className="w-full px-4 py-3 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 transition-all "
-                    placeholder="10"
-                  />
-                </div>
-              )}
-              <div className="flex items-center gap-3 md:col-span-2 bg-slate-50 dark:bg-slate-950 p-4 rounded border border-slate-200 dark:border-slate-800">
-                <input
-                  id="familyHistory"
-                  type="checkbox"
-                  checked={familyHistory}
-                  onChange={(e) => setFamilyHistory(e.target.checked)}
-                  className="w-5 h-5 rounded border-slate-300 dark:border-slate-700 text-teal-600 focus:ring-teal-500 bg-white dark:bg-slate-900 transition-colors"
-                />
-                <label htmlFor="familyHistory" className="text-sm text-slate-700 dark:text-slate-300">{t("up.family")}</label>
-              </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm transition-all duration-300 animate-slide-up" style={{ animationDelay: "200ms" }}>
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-lg text-slate-900 dark:text-white font-medium">{t("up.patient")}</h3>
+              <Link href="/patients" className="text-teal-600 dark:text-teal-400 text-sm hover:underline font-light cursor-pointer transition-colors duration-300">{t("patients.add")}</Link>
             </div>
+            {loadingPatients ? (
+              <div className="h-12 bg-slate-100 dark:bg-slate-800 animate-pulse rounded" />
+            ) : (
+              <select
+                value={selectedPatientId}
+                onChange={(e) => setSelectedPatientId(e.target.value)}
+                required
+                className="w-full px-4 py-3 rounded bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 transition-all duration-300 appearance-none cursor-pointer"
+              >
+                <option value="">{t("up.selectPatient")}</option>
+                {patients.map(p => (
+                  <option key={p.id} value={p.id}>{p.fullName} - {p.nationalId}</option>
+                ))}
+              </select>
+            )}
           </div>
+          <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded w-full animate-slide-up" style={{ animationDelay: "300ms" }}>
+            <button
+              type="button"
+              disabled={!!selectedFile || uploading}
+              className={`flex-1 py-3 text-sm font-medium rounded transition-all duration-300 ${scanType === "3d" ? "bg-white dark:bg-slate-900 shadow-sm text-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"} ${(selectedFile || uploading) ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+              onClick={() => setScanType("3d")}
+            >
+              {t("up.type.3d")}
+            </button>
+            <button
+              type="button"
+              disabled={!has2DAnalysis || !!selectedFile || uploading}
+              className={`flex-1 py-3 text-sm font-medium rounded transition-all duration-300 ${scanType === "2d" ? "bg-white dark:bg-slate-900 shadow-sm text-slate-900 dark:text-white" : "text-slate-500"} ${(!has2DAnalysis || selectedFile || uploading) ? "opacity-50 cursor-not-allowed" : "cursor-pointer hover:text-slate-700 dark:hover:text-slate-300"}`}
+              onClick={() => { if (has2DAnalysis) setScanType("2d"); }}
+            >
+              {t("up.type.2d")}
+            </button>
+          </div>
+          <UploadZone onFileSelect={setSelectedFile} scanType={scanType} />
           {uploading && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-5 h-5 border-2 border-teal-500/30 border-t-teal-600 dark:border-t-teal-400 rounded animate-spin" />
+                <div className="w-5 h-5 border-2 border-teal-500/30 border-t-teal-600 dark:border-t-teal-400 rounded-full animate-spin" />
                 <span className="text-slate-700 dark:text-slate-300 text-sm">{t("up.queuing")}</span>
               </div>
               <div className="w-full h-2 rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
@@ -126,8 +136,9 @@ export default function UploadPage() {
           )}
           <button
             type="submit"
-            disabled={!selectedFile || uploading}
-            className="w-full bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 py-4 rounded text-white text-lg disabled:cursor-not-allowed transition-colors shadow-sm"
+            disabled={!selectedFile || uploading || !selectedPatientId}
+            className={`w-full flex items-center justify-center gap-2 py-4 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-teal-500/50 hover:bg-teal-500/10 transition-all duration-300 active:scale-[0.98] animate-slide-up ${(!selectedFile || uploading || !selectedPatientId) ? "cursor-not-allowed" : "cursor-pointer"}`}
+            style={{ animationDelay: "400ms" }}
           >
             {uploading ? t("up.btnLoading") : t("up.btn")}
           </button>

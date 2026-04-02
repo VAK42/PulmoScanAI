@@ -1,24 +1,27 @@
-import os
 import tempfile
+import os
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.units import mm
-from reportlab.pdfgen import canvas
 from services import storageService
+from reportlab.pdfgen import canvas
+from reportlab.lib.units import mm
 def generateFindings(nodules: list) -> list:
   findings = []
   for i, nodule in enumerate(nodules):
     risk = nodule.get("riskScore", 0)
     diameter = nodule.get("diameterMm", 0)
     label = nodule.get("riskLabel", "benign")
-    finding = f"Nodule {i + 1}: {diameter:.1f}mm Diameter ->"
+    efficientLabel = nodule.get("efficientnetLabel")
+    finding = f"Nodule {i + 1}: {diameter:.1f}mm Diameter -> "
     if label == "malignant":
       finding += f"Classified As Malignant With {risk * 100:.1f}% Risk Score! "
     else:
       finding += f"Classified As Benign With {risk * 100:.1f}% Risk Score! "
+    if efficientLabel:
+      finding += f"2D Analysis: {efficientLabel.capitalize()}. "
     if diameter < 6:
       finding += "Size Category: Sub-Centimeter!"
     elif diameter <= 8:
@@ -31,20 +34,26 @@ def generateDoctorAdvice(nodules: list, patientMeta: dict | None = None) -> str:
   if not nodules:
     return "No Nodules Detected! Routine Follow-up Recommended In 12 Months!"
   maxRisk = max(n.get("riskScore", 0) for n in nodules)
-  maxDiameter = max(n.get("diameterMm", 0) for n in nodules)
+  age = patientMeta.get("age", 0) if patientMeta else 0
   smokingHistory = patientMeta.get("smokingHistory", False) if patientMeta else False
   familyHistory = patientMeta.get("familyHistory", False) if patientMeta else False
+  efficientnetCancerMax = max((n.get("efficientnetCancer") or 0.0 for n in nodules), default=0.0)
+  dualHighRisk = maxRisk > 0.5 and efficientnetCancerMax > 0.5
   riskModifier = ""
+  if age > 50:
+    riskModifier += " Patient Age Is Over 50 Which Increases Baseline Risk Category!"
   if smokingHistory:
     riskModifier += " Patient Has Smoking History Which Elevates Risk!"
   if familyHistory:
     riskModifier += " Family History Of Lung Cancer Is Present!"
-  if maxRisk > 0.7:
-    advice = f"HIGH RISK DETECTED. Immediate Referral To A Pulmonologist Is Strongly Recommended. Consider PET-CT Scan For Further Evaluation.{riskModifier}"
+  if dualHighRisk:
+    riskModifier += f" Both 3D Risk Model ({maxRisk * 100:.1f}%) And 2D Slice Classifier ({efficientnetCancerMax * 100:.1f}%) Indicate Elevated Cancer Probability!"
+  if maxRisk > 0.7 or dualHighRisk:
+    advice = f"High Risk Detected -> Immediate Referral To A Pulmonologist Is Strongly Recommended. Consider Pet-CT Scan For Further Evaluation!{riskModifier}"
   elif maxRisk >= 0.4:
-    advice = f"MODERATE RISK. Follow-up CT Scan Recommended In 3 Months To Monitor Nodule Progression.{riskModifier}"
+    advice = f"Moderate Risk -> Follow-up CT Scan Recommended In 3 Months To Monitor Nodule Progression!{riskModifier}"
   else:
-    advice = f"LOW RISK. Routine Follow-up CT Scan Recommended In 6 Months.{riskModifier}"
+    advice = f"Low Risk -> Routine Follow-up CT Scan Recommended In 6 Months!{riskModifier}"
   return advice
 def getLungRadsCategory(diameterMm: float, riskScore: float) -> str:
   if diameterMm < 6:
@@ -80,11 +89,32 @@ async def generatePdf(scanResult: dict, watermark: bool = False) -> str:
   c.setFillColor(HexColor("#4a5568"))
   summaryItems = [
     f"Scan ID: {scanResult.get('scanId', 'N/A')}",
-    f"Nodules Detected: {scanResult.get('noduleCount', 0)}",
-    f"Highest Risk: {scanResult.get('highestRiskLabel', 'N/A')}",
-    f"Overall Risk Score: {scanResult.get('overallRiskScore', 0) * 100:.1f}%"
   ]
+  if scanResult.get('noduleCount', 0) > 0:
+    summaryItems.append(f"Nodules Detected: {scanResult.get('noduleCount', 0)}")
+  summaryItems.extend([
+    f"Highest Risk: {str(scanResult.get('highestRiskLabel', 'N/A')).capitalize()}",
+    f"Overall Risk Score: {scanResult.get('overallRiskScore', 0) * 100:.1f}%"
+  ])
   for item in summaryItems:
+    c.drawString(35 * mm, yPos, item)
+    yPos -= 6 * mm
+  yPos -= 5 * mm
+  c.setFont("Helvetica-Bold", 14)
+  c.setFillColor(HexColor("#2d3748"))
+  c.drawString(30 * mm, yPos, "Patient Profile")
+  yPos -= 8 * mm
+  c.setFont("Helvetica", 11)
+  c.setFillColor(HexColor("#4a5568"))
+  pMeta = scanResult.get("patientMeta", {})
+  patientItems = [
+    f"Patient Name: {scanResult.get('patientName', 'N/A')}",
+    f"Age: {pMeta.get('age', 'N/A')}",
+    f"Gender: {str(pMeta.get('gender', 'N/A')).capitalize()}",
+    f"Smoking History: {'Yes' if pMeta.get('smokingHistory') else 'No'} ({pMeta.get('smokingYears', 0)} Years)",
+    f"Family History: {'Yes' if pMeta.get('familyHistory') else 'No'}"
+  ]
+  for item in patientItems:
     c.drawString(35 * mm, yPos, item)
     yPos -= 6 * mm
   yPos -= 5 * mm
@@ -94,7 +124,18 @@ async def generatePdf(scanResult: dict, watermark: bool = False) -> str:
   yPos -= 8 * mm
   c.setFont("Helvetica", 10)
   c.setFillColor(HexColor("#4a5568"))
-  findings = scanResult.get("findings", [])
+  findingsData = scanResult.get("findings", [])
+  findings = []
+  if isinstance(findingsData, dict) and findingsData.get("is2D"):
+    probs = findingsData.get("probabilities", {})
+    findings = [
+      f"Cancer Probability: {probs.get('cancer', 0) * 100:.1f}%",
+      f"Benign Probability: {probs.get('benign', 0) * 100:.1f}%",
+      f"Infection Probability: {probs.get('infection', 0) * 100:.1f}%",
+      f"Normal Probability: {probs.get('normal', 0) * 100:.1f}%"
+    ]
+  else:
+    findings = findingsData
   for finding in findings:
     lines = _wrapText(finding, 90)
     for line in lines:

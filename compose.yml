@@ -16,6 +16,7 @@ services:
       - redis
     volumes:
       - ./backend:/app
+      - ./data:/data
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
   worker:
     build: ./backend
@@ -27,4 +28,5 @@ services:
       - redis
     volumes:
       - ./backend:/app
+      - ./data:/data
     command: celery -A tasks.celeryApp worker --loglevel=info --concurrency=8

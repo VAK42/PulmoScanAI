@@ -14,7 +14,7 @@ export const getScanResult = async (scanId: string): Promise<ScanResult> => {
   const response = await apiClient.get(`/scan/${scanId}/result`);
   return response.data;
 };
-export const getScanHistory = async (page: number = 1, limit: number = 20, search: string = "", sortBy: string = "createdAt", sortOrder: string = "desc"): Promise<ScanSummary[]> => {
+export const getScanHistory = async (page: number = 1, limit: number = 20, search: string = "", sortBy: string = "createdAt", sortOrder: string = "desc"): Promise<{ scans: ScanSummary[]; total: number }> => {
   const response = await apiClient.get(`/scan/history?page=${page}&limit=${limit}&search=${search}&sortBy=${sortBy}&sortOrder=${sortOrder}`);
   return response.data;
 };
@@ -24,5 +24,13 @@ export const deleteScan = async (scanId: string) => {
 };
 export const getReportPdfUrl = async (scanId: string): Promise<string> => {
   const response = await apiClient.get(`/scan/${scanId}/reportPdf`);
+  return response.data;
+};
+export const downloadReportPdf = async (scanId: string): Promise<Blob> => {
+  const response = await apiClient.get(`/scan/${scanId}/reportPdf`, { responseType: "blob" });
+  return response.data;
+};
+export const getLongitudinalChain = async (scanId: string) => {
+  const response = await apiClient.get(`/scan/${scanId}/longitudinal`);
   return response.data;
 };

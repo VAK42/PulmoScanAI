@@ -1,8 +1,8 @@
 import bcrypt
 from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException, status
-from jose import jwt, JWTError
 from core.config import settings
+from jose import jwt, JWTError
 def createAccessToken(data: dict, expiresDelta: timedelta | None = None) -> str:
   toEncode = data.copy()
   if expiresDelta:

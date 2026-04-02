@@ -1,38 +1,27 @@
-import SimpleITK as sitk
 import numpy as np
 import pydicom
 import os
 def loadVolume(filePath: str) -> tuple:
-  if os.path.isfile(filePath):
-    sliceFiles = [filePath]
-  else:
-    sliceFiles = sorted([os.path.join(filePath, f) for f in os.listdir(filePath) if f.endswith(".dcm")])
-  slices = []
-  for sf in sliceFiles:
-    ds = pydicom.dcmread(sf)
-    slices.append(ds)
-  slices.sort(key=lambda s: float(s.ImagePositionPatient[2]))
-  volumeNumpy = np.stack([s.pixel_array.astype(np.float32) for s in slices], axis=0)
-  ps = slices[0].PixelSpacing
-  st = float(slices[0].SliceThickness)
-  spacing = np.array([float(ps[0]), float(ps[1]), st], dtype=np.float64)
-  origin = np.array([float(x) for x in slices[0].ImagePositionPatient], dtype=np.float64)
-  return volumeNumpy, spacing, origin
+  dcm_files = []
+  for root, dirs, files in os.walk(filePath):
+    for f in files:
+      if f.lower().endswith(".dcm"):
+        dcm_files.append(os.path.join(root, f))
+  if dcm_files:
+    sliceFiles = sorted(dcm_files)
+    slices = [pydicom.dcmread(sf) for sf in sliceFiles]
+    slices.sort(key=lambda s: float(s.ImagePositionPatient[2]) if hasattr(s, 'ImagePositionPatient') else 0)
+    spacingX = float(slices[0].PixelSpacing[0]) if hasattr(slices[0], "PixelSpacing") else 1.0
+    spacingY = float(slices[0].PixelSpacing[1]) if hasattr(slices[0], "PixelSpacing") else 1.0
+    spacingZ = float(slices[0].SliceThickness) if hasattr(slices[0], "SliceThickness") else 1.0
+    spacing = np.array([spacingX, spacingY, spacingZ], dtype=np.float64)
+    origin = np.array(slices[0].ImagePositionPatient, dtype=np.float64) if hasattr(slices[0], "ImagePositionPatient") else np.array([0, 0, 0], dtype=np.float64)
+    volumeNumpy = np.stack([s.pixel_array.astype(np.float32) for s in slices], axis=0)
+    return volumeNumpy, spacing, origin
+  raise ValueError("No Valid DICOM Files Found In Study Directory!")
 def preprocessVolume(volumeNumpy: np.ndarray, originalSpacing: np.ndarray) -> np.ndarray:
   clipped = np.clip(volumeNumpy, -1000, 400)
   normalized = (clipped - (-1000)) / (400 - (-1000))
-  if not np.allclose(originalSpacing, [1.0, 1.0, 1.0], atol=0.01):
-    image = sitk.GetImageFromArray(normalized)
-    image.SetSpacing([float(s) for s in originalSpacing])
-    newSize = [int(round(osz * ospc)) for osz, ospc in zip(image.GetSize(), originalSpacing)]
-    resampler = sitk.ResampleImageFilter()
-    resampler.SetOutputSpacing([1.0, 1.0, 1.0])
-    resampler.SetSize(newSize)
-    resampler.SetInterpolator(sitk.sitkLinear)
-    resampler.SetOutputDirection(image.GetDirection())
-    resampler.SetOutputOrigin(image.GetOrigin())
-    resampled = resampler.Execute(image)
-    normalized = sitk.GetArrayFromImage(resampled)
   return normalized.astype(np.float32)
 def worldToVoxel(coordWorld: np.ndarray, origin: np.ndarray, spacing: np.ndarray) -> np.ndarray:
   return np.round((coordWorld - origin) / spacing).astype(int)
@@ -57,3 +46,12 @@ def cropPatch(volumeNumpy: np.ndarray, bboxVoxel: list, patchSize: int = 64) -> 
   dx = patch.shape[2]
   padded[:dz, :dy, :dx] = patch
   return padded
+def extractAxialSlice(volumeNumpy: np.ndarray, bboxVoxel: list, imgSize: int = 224) -> np.ndarray:
+  import cv2
+  centerZ = int((bboxVoxel[2] + bboxVoxel[5]) / 2)
+  centerZ = max(0, min(centerZ, volumeNumpy.shape[0] - 1))
+  sliceData = volumeNumpy[centerZ, :, :]
+  sliceU8 = (np.clip(sliceData, 0.0, 1.0) * 255).astype(np.uint8)
+  sliceResized = cv2.resize(sliceU8, (imgSize, imgSize), interpolation=cv2.INTER_LINEAR)
+  sliceRgb = np.stack([sliceResized, sliceResized, sliceResized], axis=-1)
+  return sliceRgb

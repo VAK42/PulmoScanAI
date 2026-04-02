@@ -3,7 +3,7 @@ warnings.filterwarnings("ignore", message=".*cuda.cudart.*", category=FutureWarn
 from celery.signals import worker_ready
 from core.config import settings
 from celery import Celery
-celeryApp = Celery("pulmoscanai", broker=settings.redis_url, backend=settings.redis_url, include=["tasks.inferenceTask"])
+celeryApp = Celery("pulmo", broker=settings.redis_url, backend=settings.redis_url, include=["tasks.inferenceTask", "tasks.subscriptionTasks"])
 celeryApp.conf.update(
   task_serializer="json",
   accept_content=["json"],
@@ -15,6 +15,10 @@ celeryApp.conf.update(
   beat_schedule={
     "resetDailyScans": {
       "task": "tasks.inferenceTask.resetDailyScans",
+      "schedule": 86400.0
+    },
+    "checkExpiredSubscriptions": {
+      "task": "tasks.subscriptionTasks.checkExpiredSubscriptions",
       "schedule": 86400.0
     }
   }

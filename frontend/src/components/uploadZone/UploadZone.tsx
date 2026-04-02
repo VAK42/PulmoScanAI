@@ -1,11 +1,12 @@
 "use client";
-import { useDropzone } from "react-dropzone";
 import { useCallback, useState } from "react";
+import { useDropzone } from "react-dropzone";
 import { useI18nStore } from "@/store/i18nStore";
 interface UploadZoneProps {
   onFileSelect: (file: File) => void;
+  scanType: "3d" | "2d";
 }
-export default function UploadZone({ onFileSelect }: UploadZoneProps) {
+export default function UploadZone({ onFileSelect, scanType }: UploadZoneProps) {
   const { t } = useI18nStore();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const onDrop = useCallback((acceptedFiles: File[]) => {
@@ -16,23 +17,23 @@ export default function UploadZone({ onFileSelect }: UploadZoneProps) {
   }, [onFileSelect]);
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
-    accept: {
-      "application/dicom": [".dcm"],
-      "application/octet-stream": [".dcm"],
-      "application/x-dicom": [".dcm"],
-      "image/dcm": [".dcm"]
+    accept: scanType === "3d" ? {
+      "application/zip": [".zip"],
+      "application/x-zip-compressed": [".zip"]
+    } : {
+      "application/dicom": [".dcm"]
     },
-    maxSize: 2 * 1024 * 1024,
+    maxSize: 50 * 1024 * 1024,
     multiple: false
   });
   return (
     <div
       {...getRootProps()}
-      className={`relative border-2 border-dashed rounded p-12 text-center cursor-pointer transition-all duration-300 ${isDragActive ? "border-teal-500 dark:border-teal-400 bg-teal-50 dark:bg-teal-900/20 scale-[1.02]" : selectedFile ? "border-teal-500/50 dark:border-teal-400/50 bg-teal-50/50 dark:bg-teal-900/10" : "border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-teal-500/50 dark:hover:border-teal-400/50 hover:bg-teal-50/50 dark:hover:bg-teal-900/10"}`}
+      className={`relative border-2 border-dashed rounded p-12 text-center cursor-pointer transition-all duration-300 group ${isDragActive ? "border-teal-500 dark:border-teal-400 bg-teal-50 dark:bg-teal-900/20 scale-[1.02]" : selectedFile ? "border-teal-500/50 dark:border-teal-400/50 bg-teal-50/50 dark:bg-teal-900/10" : "border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-teal-500/50 dark:hover:border-teal-400/50 hover:bg-teal-50/50 dark:hover:bg-teal-900/10"}`}
     >
       <input {...getInputProps()} />
       <div className="flex flex-col items-center gap-4">
-        <div className={`w-20 h-20 rounded flex items-center justify-center transition-all duration-300 ${selectedFile ? "bg-teal-100 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400" : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500"}`}>
+        <div className={`w-20 h-20 rounded flex items-center justify-center transition-all duration-300 group-hover:scale-110 ${selectedFile ? "bg-teal-100 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400" : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500"}`}>
           {selectedFile ? (
             <svg className="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
@@ -45,18 +46,20 @@ export default function UploadZone({ onFileSelect }: UploadZoneProps) {
         </div>
         {selectedFile ? (
           <div>
-            <p className="text-lg text-teal-600 dark:text-teal-400">{selectedFile.name}</p>
+            <p className="text-lg text-teal-600 dark:text-teal-400 font-medium">{selectedFile.name}</p>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{(selectedFile.size / 1024 / 1024).toFixed(2)} MB</p>
           </div>
         ) : (
           <div>
-            <p className="text-lg text-slate-700 dark:text-slate-300">
+            <p className="text-lg text-slate-700 dark:text-slate-300 font-medium">
               {isDragActive ? t("up.zone.drop") : t("up.zone.drag")}
             </p>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">{t("up.zone.browse")}</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
+              <span className="text-teal-600 dark:text-teal-400 font-medium hover:underline transition-all duration-300">{t("up.zone.browse")}</span>
+            </p>
             <div className="flex flex-wrap gap-2 justify-center mt-4">
-              {[".dcm"].map((ext) => (
-                <span key={ext} className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 text-xs text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+              {(scanType === "3d" ? [".zip"] : [".dcm"]).map((ext) => (
+                <span key={ext} className="px-2 py-1 rounded bg-white dark:bg-slate-800 text-xs text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shadow-sm">
                   {ext}
                 </span>
               ))}

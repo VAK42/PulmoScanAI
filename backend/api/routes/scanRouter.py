@@ -1,71 +1,126 @@
-import os
+import models.patientModel
+import uuid as uuid_pkg
 import tempfile
-from schemas.scanSchema import UploadResponse, ScanStatusResponse, ScanResult, NoduleResult, ScanSummary
+import os
+from schemas.scanSchema import UploadResponse, ScanStatusResponse, ScanResult, NoduleResult, ScanSummary, LongitudinalEntry, ScanHistoryResponse
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi.responses import RedirectResponse
 from tasks.inferenceTask import inferScan
+from sqlalchemy.orm import joinedload
 from models.noduleModel import Nodule
 from models.reportModel import Report
+from sqlalchemy import select, desc
 from services import storageService
 from api.deps import getCurrentUser
+from models.planModel import Plan
 from models.userModel import User
 from models.scanModel import Scan
 from core.database import getDb
-from sqlalchemy import select
 from typing import Optional
 from datetime import date
+from uuid import UUID
 router = APIRouter(prefix="/scan", tags=["Scan"])
+@router.get("/history", response_model=ScanHistoryResponse)
+async def getScanHistory(page: int = 1, limit: int = 20, search: str = "", sortBy: str = "createdAt", sortOrder: str = "desc", user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
+  offset = (page - 1) * limit
+  from sqlalchemy import func
+  totalQuery = select(func.count(Scan.id)).where(Scan.userId == user.id)
+  if search:
+    totalQuery = totalQuery.where(Scan.originalFilename.ilike(f"%{search}%"))
+  totalResult = await db.execute(totalQuery)
+  total = totalResult.scalar_one()
+  query = select(Scan).options(joinedload(Scan.patient)).where(Scan.userId == user.id)
+  if search:
+    query = query.where(Scan.originalFilename.ilike(f"%{search}%"))
+  if sortBy == "createdAt":
+    sortAttr = Scan.createdAt
+  else:
+    sortAttr = Scan.createdAt
+  if sortOrder == "desc":
+    query = query.order_by(sortAttr.desc())
+  else:
+    query = query.order_by(sortAttr.asc())
+  result = await db.execute(query.offset(offset).limit(limit))
+  scans = result.scalars().all()
+  summaries = []
+  for scan in scans:
+    reportResult = await db.execute(select(Report).where(Report.scanId == scan.id))
+    report = reportResult.scalar_one_or_none()
+    summaries.append(ScanSummary(
+      scanId=scan.id,
+      originalFilename=scan.originalFilename,
+      createdAt=scan.createdAt,
+      status=scan.status,
+      noduleCount=report.noduleCount if report else None,
+      highestRiskLabel=report.highestRiskLabel if report else None,
+      patientName=scan.patient.fullName if scan.patient else None
+    ))
+  return ScanHistoryResponse(scans=summaries, total=total)
 @router.post("/upload", response_model=UploadResponse)
 async def uploadScan(
   file: UploadFile = File(...),
-  patientAge: Optional[int] = Form(None),
-  patientGender: Optional[str] = Form(None),
-  smokingHistory: Optional[bool] = Form(None),
-  smokingYears: Optional[int] = Form(None),
-  familyHistory: Optional[bool] = Form(None),
+  patientId: UUID = Form(...),
+  linkedScanId: Optional[UUID] = Form(None),
   user: User = Depends(getCurrentUser),
   db: AsyncSession = Depends(getDb)
 ):
+  patientResult = await db.execute(select(models.patientModel.Patient).where(models.patientModel.Patient.id == patientId, models.patientModel.Patient.userId == user.id))
+  patient = patientResult.scalar_one_or_none()
+  if not patient:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient Not Found!")
   filename = file.filename or "unknown"
   ext = os.path.splitext(filename)[1].lower()
-  if ext != ".dcm":
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported File Format! Only DICOM (.dcm) Files Are Allowed!")
+  if ext not in [".zip", ".dcm"]:
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported File Format! Only .zip/.dcm Files Are Allowed!")
+  plan = user.plan
+  if not plan:
+    defaultPlanResult = await db.execute(select(Plan).where(Plan.isDefault == True))
+    plan = defaultPlanResult.scalars().first()
+  features = plan.features if plan else []
+  if ext == ".dcm" and "2dAnalysis" not in (features or []):
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="2D Scans (.dcm) Are Exclusive To Advanced Plans!")
   today = date.today()
   if user.lastScanResetDate != today:
     user.scansUsedToday = 0
     user.lastScanResetDate = today
-  planLimits = {
-      "basic": 2,
-      "pro": 50,
-      "ultra": 200,
-      "enterprise": 999999
-  }
-  dailyLimit = planLimits.get(getattr(user, "subscriptionPlan", "basic"), 2)
+  dailyLimit = plan.dailyScanLimit if plan else 2
   if user.scansUsedToday >= dailyLimit:
-    raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=f"Daily Limit Reached For {getattr(user, 'subscriptionPlan', 'basic').capitalize()} Plan!")
-  fileContent = await file.read()
-  if len(fileContent) > 2 * 1024 * 1024:
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File Size Exceeds 2MB Limit!")
+    planName = plan.nameEn if plan else "Default"
+    raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=f"Daily Limit Reached For Your {planName} Plan!")
+  if not linkedScanId:
+    priorScanResult = await db.execute(
+      select(Scan).where(Scan.patientId == patientId, Scan.status == "done").order_by(desc(Scan.createdAt)).limit(1)
+    )
+    priorScan = priorScanResult.scalar_one_or_none()
+    if priorScan:
+      linkedScanId = priorScan.id
   tmpDir = tempfile.mkdtemp()
   localPath = os.path.join(tmpDir, filename)
+  bytesRead = 0
+  maxSize = 50 * 1024 * 1024
   with open(localPath, "wb") as f:
-    f.write(fileContent)
-  fileFormat = "dcm"
-  storagePath = f"scans/{user.id}/{filename}"
+    while chunk := await file.read(2 * 1024 * 1024):
+      bytesRead += len(chunk)
+      if bytesRead > maxSize:
+        f.close()
+        os.remove(localPath)
+        os.rmdir(tmpDir)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File Size Exceeds 50MB Limit!")
+      f.write(chunk)
+  fileFormat = "zip" if ext == ".zip" else "dcm"
+  uniqueId = str(uuid_pkg.uuid4())
+  storagePath = f"scans/{user.id}/{uniqueId}{filename}"
   await storageService.uploadFile(localPath, storagePath)
   os.remove(localPath)
   os.rmdir(tmpDir)
   scan = Scan(
     userId=user.id,
+    patientId=patientId,
     originalFilename=filename,
     fileFormat=fileFormat,
     storagePath=storagePath,
-    patientAge=patientAge,
-    patientGender=patientGender,
-    smokingHistory=smokingHistory,
-    smokingYears=smokingYears,
-    familyHistory=familyHistory
+    linkedScanId=linkedScanId
   )
   db.add(scan)
   user.scansUsedToday += 1
@@ -73,17 +128,17 @@ async def uploadScan(
   await db.commit()
   await db.refresh(scan)
   inferScan.delay(str(scan.id))
-  return UploadResponse(scanId=str(scan.id), status="pending", estimatedWaitSeconds=60)
+  return UploadResponse(scanId=scan.id, status="pending", estimatedWaitSeconds=60)
 @router.get("/{scanId}/status", response_model=ScanStatusResponse)
-async def getScanStatus(scanId: str, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
+async def getScanStatus(scanId: UUID, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
   result = await db.execute(select(Scan).where(Scan.id == scanId, Scan.userId == user.id))
   scan = result.scalar_one_or_none()
   if not scan:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan Not Found!")
-  return ScanStatusResponse(scanId=str(scan.id), status=scan.status, errorMessage=scan.errorMessage)
+  return ScanStatusResponse(scanId=scan.id, status=scan.status, errorMessage=scan.errorMessage)
 @router.get("/{scanId}/result", response_model=ScanResult)
-async def getScanResult(scanId: str, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
-  result = await db.execute(select(Scan).where(Scan.id == scanId, Scan.userId == user.id))
+async def getScanResult(scanId: UUID, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
+  result = await db.execute(select(Scan).options(joinedload(Scan.patient)).where(Scan.id == scanId, Scan.userId == user.id))
   scan = result.scalar_one_or_none()
   if not scan:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan Not Found!")
@@ -106,23 +161,49 @@ async def getScanResult(scanId: str, user: User = Depends(getCurrentUser), db: A
       diameterMm=n.diameterMm,
       detectionScore=n.detectionScore,
       riskScore=n.riskScore,
-      riskLabel=n.riskLabel
+      riskLabel=n.riskLabel,
+      growthRateMmPerMonth=n.growthRateMmPerMonth,
+      efficientnetLabel=n.efficientnetLabel,
+      efficientnetCancer=n.efficientnetCancer,
+      efficientnetBenign=n.efficientnetBenign,
+      efficientnetInfection=n.efficientnetInfection,
+      efficientnetNormal=n.efficientnetNormal,
+      gradCamUrlAxial=await storageService.getSignedUrl(n.gradCamAxialPath) if n.gradCamAxialPath else None,
+      gradCamUrlCoronal=await storageService.getSignedUrl(n.gradCamCoronalPath) if n.gradCamCoronalPath else None,
+      gradCamUrlSagittal=await storageService.getSignedUrl(n.gradCamSagittalPath) if n.gradCamSagittalPath else None,
+      rawPatchUrl=await storageService.getSignedUrl(n.rawPatchPath) if n.rawPatchPath else None,
+      gradCamVolumeUrl=await storageService.getSignedUrl(n.gradCamVolumePath) if n.gradCamVolumePath else None,
+      isotropicSpacing=n.isotropicSpacing,
     )
     for n in nodulesList
   ]
+  findings = report.findingsJson if report else {}
+  if findings and "gradCamPath" in findings:
+    if "probabilities" not in findings:
+      findings["probabilities"] = {}
+    findings["probabilities"]["gradCamUrl"] = await storageService.getSignedUrl(findings["gradCamPath"])
+    if "originalPath" in findings["probabilities"]:
+      findings["probabilities"]["originalUrl"] = await storageService.getSignedUrl(findings["probabilities"]["originalPath"])
+    if "structuralPath" in findings["probabilities"]:
+      findings["probabilities"]["structuralUrl"] = await storageService.getSignedUrl(findings["probabilities"]["structuralPath"])
+    if "circledPath" in findings["probabilities"]:
+      findings["probabilities"]["circledUrl"] = await storageService.getSignedUrl(findings["probabilities"]["circledPath"])
   return ScanResult(
-    scanId=str(scan.id),
+    scanId=scan.id,
     status=scan.status,
-    noduleCount=len(nodulesList),
+    createdAt=scan.createdAt,
+    patientName=scan.patient.fullName if scan.patient else "Unknown",
+    noduleCount=report.noduleCount if report else len(nodulesList),
+    linkedScanId=scan.linkedScanId,
     lungRadsCategory=report.lungRadsCategory if report else None,
     highestRiskLabel=report.highestRiskLabel if report else None,
     overallRiskScore=report.overallRiskScore if report else None,
-    findings=report.findingsJson if report else None,
+    findings=findings,
     doctorAdvice=report.doctorAdvice if report else None,
     nodules=nodules
   )
 @router.get("/{scanId}/gradcam/{noduleId}/{plane}")
-async def getGradCam(scanId: str, noduleId: int, plane: str, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
+async def getGradCam(scanId: UUID, noduleId: UUID, plane: str, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
   result = await db.execute(select(Nodule).where(Nodule.id == noduleId, Nodule.scanId == scanId))
   nodule = result.scalar_one_or_none()
   if not nodule:
@@ -137,48 +218,32 @@ async def getGradCam(scanId: str, noduleId: int, plane: str, user: User = Depend
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Plane!")
   signedUrl = await storageService.getSignedUrl(storagePath)
   return RedirectResponse(url=signedUrl)
+@router.get("/{scanId}/gradcam2d")
+async def getGradCam2D(scanId: UUID, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
+  reportResult = await db.execute(select(Report).where(Report.scanId == scanId))
+  report = reportResult.scalar_one_or_none()
+  if not report or not report.findingsJson:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report Not Found!")
+  gradCamPath = report.findingsJson.get("gradCamPath")
+  if not gradCamPath:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="2D Grad-CAM Not Found!")
+  signedUrl = await storageService.getSignedUrl(gradCamPath)
+  return RedirectResponse(url=signedUrl)
 @router.get("/{scanId}/reportPdf")
-async def getReportPdf(scanId: str, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
+async def getReportPdf(scanId: UUID, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
   result = await db.execute(select(Report).where(Report.scanId == scanId))
   report = result.scalar_one_or_none()
   if not report:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report Not Found!")
-  pdfPath = report.pdfPathClean
+  features = user.plan.features if user.plan else []
+  hasCleanFeature = "cleanPdf" in (features or [])
+  pdfPath = report.pdfPathClean if hasCleanFeature else report.pdfPathWatermarked
   if not pdfPath:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PDF Not Available!")
   signedUrl = await storageService.getReportSignedUrl(pdfPath)
   return RedirectResponse(url=signedUrl)
-@router.get("/history", response_model=list[ScanSummary])
-async def getScanHistory(page: int = 1, limit: int = 20, search: str = "", sortBy: str = "createdAt", sortOrder: str = "desc", user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
-  offset = (page - 1) * limit
-  query = select(Scan).where(Scan.userId == user.id)
-  if search:
-    query = query.where(Scan.originalFilename.ilike(f"%{search}%"))
-  if sortBy == "createdAt":
-    sortAttr = Scan.createdAt
-  else:
-    sortAttr = Scan.createdAt
-  if sortOrder == "desc":
-    query = query.order_by(sortAttr.desc())
-  else:
-    query = query.order_by(sortAttr.asc())
-  result = await db.execute(query.offset(offset).limit(limit))
-  scans = result.scalars().all()
-  summaries = []
-  for scan in scans:
-    reportResult = await db.execute(select(Report).where(Report.scanId == scan.id))
-    report = reportResult.scalar_one_or_none()
-    summaries.append(ScanSummary(
-      scanId=str(scan.id),
-      originalFilename=scan.originalFilename,
-      createdAt=scan.createdAt,
-      status=scan.status,
-      noduleCount=report.noduleCount if report else None,
-      highestRiskLabel=report.highestRiskLabel if report else None
-    ))
-  return summaries
 @router.delete("/{scanId}")
-async def deleteScan(scanId: str, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
+async def deleteScan(scanId: UUID, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
   result = await db.execute(select(Scan).where(Scan.id == scanId, Scan.userId == user.id))
   scan = result.scalar_one_or_none()
   if not scan:
@@ -188,3 +253,43 @@ async def deleteScan(scanId: str, user: User = Depends(getCurrentUser), db: Asyn
   await db.delete(scan)
   await db.commit()
   return {"detail": "Scan Deleted!"}
+@router.get("/{scanId}/longitudinal", response_model=list[LongitudinalEntry])
+async def getLongitudinalChain(scanId: UUID, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
+  chain = []
+  currentId = scanId
+  visited = set()
+  while currentId and currentId not in visited:
+    visited.add(currentId)
+    scanResult = await db.execute(select(Scan).where(Scan.id == currentId, Scan.userId == user.id))
+    scan = scanResult.scalar_one_or_none()
+    if not scan:
+      break
+    nodulesResult = await db.execute(select(Nodule).where(Nodule.scanId == currentId))
+    nodulesList = nodulesResult.scalars().all()
+    reportResult = await db.execute(select(Report).where(Report.scanId == currentId))
+    report = reportResult.scalar_one_or_none()
+    chain.append(LongitudinalEntry(
+      scanId=scan.id,
+      createdAt=scan.createdAt,
+      noduleCount=report.noduleCount if report else len(nodulesList),
+      overallRiskScore=report.overallRiskScore if report else None,
+      nodules=[
+        NoduleResult(
+          id=n.id,
+          bboxX1=n.bboxX1, bboxY1=n.bboxY1, bboxZ1=n.bboxZ1,
+          bboxX2=n.bboxX2, bboxY2=n.bboxY2, bboxZ2=n.bboxZ2,
+          centerXMm=n.centerXMm, centerYMm=n.centerYMm, centerZMm=n.centerZMm,
+          diameterMm=n.diameterMm, detectionScore=n.detectionScore,
+          riskScore=n.riskScore, riskLabel=n.riskLabel,
+          growthRateMmPerMonth=n.growthRateMmPerMonth,
+          efficientnetLabel=n.efficientnetLabel,
+          efficientnetCancer=n.efficientnetCancer,
+          efficientnetBenign=n.efficientnetBenign,
+          efficientnetInfection=n.efficientnetInfection,
+          efficientnetNormal=n.efficientnetNormal,
+        ) for n in nodulesList
+      ]
+    ))
+    currentId = scan.linkedScanId
+  chain.reverse()
+  return chain

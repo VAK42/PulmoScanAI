@@ -1,13 +1,15 @@
 export interface User {
-  id: number;
+  id: string;
   email: string;
   fullName: string;
   role: string;
+  subscriptionPlan?: string;
+  features?: string[];
   createdAt: string;
 }
 export interface Scan {
   id: string;
-  userId: number;
+  userId: string;
   originalFilename: string;
   fileFormat: string;
   status: string;
@@ -17,6 +19,9 @@ export interface Scan {
   smokingHistory: boolean | null;
   smokingYears: number | null;
   familyHistory: boolean | null;
+  volumeDepth: number | null;
+  volumeHeight: number | null;
+  volumeWidth: number | null;
   createdAt: string;
 }
 export interface ScanSummary {
@@ -26,9 +31,10 @@ export interface ScanSummary {
   status: string;
   noduleCount: number | null;
   highestRiskLabel: string | null;
+  patientName: string | null;
 }
 export interface NoduleResult {
-  id: number;
+  id: string;
   bboxX1: number;
   bboxY1: number;
   bboxZ1: number;
@@ -42,16 +48,41 @@ export interface NoduleResult {
   detectionScore: number;
   riskScore: number | null;
   riskLabel: string | null;
+  growthRateMmPerMonth: number | null;
+  efficientnetLabel: string | null;
+  efficientnetCancer: number | null;
+  efficientnetBenign: number | null;
+  efficientnetInfection: number | null;
+  efficientnetNormal: number | null;
+  gradCamAxialPath: string | null;
+  gradCamCoronalPath: string | null;
+  gradCamSagittalPath: string | null;
+  rawPatchUrl: string | null;
+  gradCamVolumeUrl: string | null;
+  isotropicSpacing: number;
 }
 export interface ScanResult {
   scanId: string;
   status: string;
+  createdAt: string;
+  patientName: string | null;
   noduleCount: number;
+  linkedScanId: string | null;
   lungRadsCategory: string | null;
   highestRiskLabel: string | null;
   overallRiskScore: number | null;
-  findings: string[] | null;
+  findings: any | null;
   doctorAdvice: string | null;
+  volumeDepth: number | null;
+  volumeHeight: number | null;
+  volumeWidth: number | null;
+  patientMeta?: {
+    age: number;
+    gender: string;
+    smokingHistory: boolean;
+    smokingYears: number;
+    familyHistory: boolean;
+  };
   nodules: NoduleResult[];
 }
 export interface UsageInfo {
@@ -68,4 +99,15 @@ export interface TokenResponse {
   accessToken: string;
   refreshToken: string;
   tokenType: string;
+}
+export interface Plan {
+  planId: string;
+  nameEn: string;
+  nameVi: string;
+  priceVnd: number;
+  dailyScanLimit: number;
+  features: string[];
+  sortOrder: number;
+  isDefault: boolean;
+  isActive: boolean;
 }

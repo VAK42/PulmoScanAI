@@ -1,4 +1,4 @@
-from api.routes import authRouter, scanRouter, userRouter, adminRouter, paymentRouter
+from api.routes import authRouter, scanRouter, userRouter, adminRouter, paymentRouter, planRouter, patientRouter
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
@@ -19,8 +19,10 @@ app.add_middleware(
 app.include_router(authRouter.router)
 app.include_router(scanRouter.router)
 app.include_router(userRouter.router)
+app.include_router(planRouter.router)
 app.include_router(adminRouter.router)
 app.include_router(paymentRouter.router)
+app.include_router(patientRouter.router)
 @app.exception_handler(RateLimitExceeded)
 async def rateLimitHandler(request: Request, exc: RateLimitExceeded):
   return JSONResponse(status_code=429, content={"detail": "Rate Limit Exceeded"})
@@ -33,8 +35,9 @@ async def generalExceptionHandler(request: Request, exc: Exception):
 @app.on_event("startup")
 async def startup():
   try:
-    from services.inferenceService import loadModel
+    from services.inferenceService import loadModel, loadEfficientNet
     loadModel()
+    loadEfficientNet()
   except Exception:
     pass
 @app.get("/")

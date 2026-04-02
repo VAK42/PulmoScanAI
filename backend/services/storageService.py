@@ -6,8 +6,7 @@ async def uploadFile(localPath: str, destinationPath: str) -> str:
   if not supabaseClient:
     return destinationPath
   with open(localPath, "rb") as f:
-    fileBytes = f.read()
-  supabaseClient.storage.from_("ctScans").upload(destinationPath, fileBytes, {"content-type": "application/octet-stream"})
+    supabaseClient.storage.from_("ctScans").upload(destinationPath, f, {"content-type": "application/octet-stream", "upsert": "true"})
   return destinationPath
 async def getSignedUrl(storagePath: str, expiresIn: int = 3600) -> str:
   if not supabaseClient:
@@ -22,8 +21,7 @@ async def uploadReport(localPath: str, destinationPath: str) -> str:
   if not supabaseClient:
     return destinationPath
   with open(localPath, "rb") as f:
-    fileBytes = f.read()
-  supabaseClient.storage.from_("reports").upload(destinationPath, fileBytes, {"content-type": "application/pdf"})
+    supabaseClient.storage.from_("reports").upload(destinationPath, f, {"content-type": "application/pdf", "upsert": "true"})
   return destinationPath
 async def getReportSignedUrl(storagePath: str, expiresIn: int = 3600) -> str:
   if not supabaseClient:

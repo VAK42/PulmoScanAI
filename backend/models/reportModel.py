@@ -1,3 +1,4 @@
+import uuid
 from sqlalchemy import Column, Integer, Float, String, Text, DateTime, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
@@ -5,7 +6,7 @@ from sqlalchemy.sql import func
 from core.database import Base
 class Report(Base):
   __tablename__ = "reports"
-  id = Column(Integer, primary_key=True, autoincrement=True)
+  id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
   scanId = Column(UUID(as_uuid=True), ForeignKey("scans.id"), unique=True, nullable=False)
   overallRiskScore = Column(Float)
   noduleCount = Column(Integer)

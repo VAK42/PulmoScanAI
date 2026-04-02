@@ -2,25 +2,55 @@ import torch.nn.functional as F
 import torch.nn as nn
 import numpy as np
 import torch
-from torch.cuda.amp import autocast
+from monai.apps.detection.networks.retinanet_network import resnet_fpn_feature_extractor
+from monai.apps.detection.utils.anchor_utils import AnchorGeneratorWithAnchorShape
+from monai.apps.detection.networks.retinanet_detector import RetinaNetDetector
+from monai.apps.detection.networks.retinanet_network import RetinaNet
+from monai.networks.nets import resnet50
 from core.config import settings
+efficientnetLabels = {0: "cancer", 1: "benign", 2: "infection", 3: "normal"}
 detectorInstance = None
 classifierInstance = None
-def buildFeatureExtractor():
-  from monai.networks.nets import resnet50
-  backbone = resnet50(spatial_dims=3, n_input_channels=1, feed_forward=False)
-  class Extractor(nn.Module):
-    def __init__(self, backboneModule):
-      super().__init__()
-      self.backbone = backboneModule
-      self.fpn = None
-      self.out_channels = 256
-    def forward(self, x):
-      x = self.backbone.conv1(x)
-      x = self.backbone.maxpool(x)
-      x = self.backbone.layer1(x)
-      return {"0": x}
-  return Extractor(backbone)
+efficientnetInstance = None
+def buildDetector():
+  backbone = resnet50(
+    pretrained=False,
+    n_input_channels=1,
+    conv1_t_stride=[2, 2, 2],
+    conv1_t_size=[7, 7, 7],
+    feed_forward=False,
+  )
+  feature_extractor = resnet_fpn_feature_extractor(
+    backbone=backbone,
+    spatial_dims=3,
+    pretrained_backbone=False,
+    returned_layers=[1, 2, 3],
+    trainable_backbone_layers=5,
+  )
+  anchor_generator = AnchorGeneratorWithAnchorShape(
+    feature_map_scales=[1, 2, 4, 8],
+    base_anchor_shapes=[[4,4,4],[6,6,6],[10,10,10],[14,14,14]],
+  )
+  num_anchors = anchor_generator.num_anchors_per_location()[0]
+  retinanet = RetinaNet(
+    spatial_dims=3,
+    num_classes=1,
+    num_anchors=num_anchors,
+    feature_extractor=feature_extractor,
+    size_divisible=32,
+  )
+  detector = RetinaNetDetector(
+    network=retinanet,
+    anchor_generator=anchor_generator,
+    debug=False,
+  )
+  detector.set_box_selector_parameters(
+    score_thresh=0.05,
+    topk_candidates_per_level=300,
+    nms_thresh=0.1,
+    detections_per_img=300,
+  )
+  return detector
 class ConvBnRelu3d(nn.Module):
   def __init__(self, inCh, outCh, k=3, s=1, p=1):
     super().__init__()
@@ -69,40 +99,74 @@ class NoduleRiskCNN(nn.Module):
     x = self.encoder(x)
     x = self.pool(x)
     return self.head(x)
+class EfficientNetWithHead(nn.Module):
+  def __init__(self, backbone, featDim: int, numClasses: int = 4, dropout: float = 0.3):
+    super().__init__()
+    self.backbone = backbone
+    self.dropout = nn.Dropout(dropout)
+    self.classifier = nn.Linear(featDim, numClasses)
+  def forward(self, x):
+    features = self.backbone(x)
+    features = self.dropout(features)
+    return self.classifier(features)
 def loadModel():
   global detectorInstance, classifierInstance
   device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-  from monai.apps.detection.networks.retinanet_network import RetinaNet
-  detector = RetinaNet(
-    spatial_dims=3, num_classes=1, num_anchors=4,
-    feature_extractor=buildFeatureExtractor(), size_divisible=32
-  )
+  detector = buildDetector()
   try:
     detState = torch.load(settings.det_model_path, map_location=device, weights_only=False)
     if isinstance(detState, dict) and "state_dict" in detState:
-      detector.load_state_dict(detState["state_dict"], strict=False)
+      detector.network.load_state_dict(detState["state_dict"], strict=False)
     elif isinstance(detState, dict) and "model_state_dict" in detState:
-      detector.load_state_dict(detState["model_state_dict"], strict=False)
+      detector.network.load_state_dict(detState["model_state_dict"], strict=False)
+    elif isinstance(detState, dict) and "network" in detState:
+      detector.network.load_state_dict(detState["network"], strict=False)
+    elif isinstance(detState, dict) and "model" in detState:
+      detector.network.load_state_dict(detState["model"], strict=False)
     else:
-      if "network" in detState:
-        detector.load_state_dict(detState["network"], strict=False)
-      else:
-        detector.load_state_dict(detState, strict=False)
-  except Exception:
-    pass
+      detector.network.load_state_dict(detState, strict=False)
+  except Exception as e:
+    print(f"Error Loading Detector Weights: {e}")
   detector.to(device)
   detector.eval()
   classifier = NoduleRiskCNN(numClasses=2)
   try:
     clsState = torch.load(settings.cls_model_path, map_location=device, weights_only=False)
-    classifier.load_state_dict(clsState, strict=False)
-  except Exception:
-    pass
+    if isinstance(clsState, dict) and "model_state" in clsState:
+      classifier.load_state_dict(clsState["model_state"], strict=False)
+    elif isinstance(clsState, dict) and "model_state_dict" in clsState:
+      classifier.load_state_dict(clsState["model_state_dict"], strict=False)
+    else:
+      classifier.load_state_dict(clsState, strict=False)
+  except Exception as e:
+    print(f"Error Loading Classifier Weights: {e}")
   classifier.to(device)
   classifier.eval()
   detectorInstance = detector
   classifierInstance = classifier
   return {"detector": detector, "classifier": classifier}
+def loadEfficientNet():
+  global efficientnetInstance
+  device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+  try:
+    import timm
+    backbone = timm.create_model("efficientnet_b4", pretrained=False, num_classes=0, drop_rate=0.3)
+    featDim = backbone.num_features
+    model = EfficientNetWithHead(backbone, featDim, numClasses=4, dropout=0.3)
+    ckpt = torch.load(settings.eft_model_path, map_location=device, weights_only=False)
+    if isinstance(ckpt, dict) and "model_state" in ckpt:
+      model.load_state_dict(ckpt["model_state"], strict=False)
+    elif isinstance(ckpt, dict) and "model_state_dict" in ckpt:
+      model.load_state_dict(ckpt["model_state_dict"], strict=False)
+    else:
+      model.load_state_dict(ckpt, strict=False)
+    model.to(device)
+    model.eval()
+    efficientnetInstance = model
+  except Exception as e:
+    print(f"Error Loading EfficientNet Weights: {e}")
+    efficientnetInstance = None
+  return efficientnetInstance
 def iou3d(b1, b2):
   ix1 = max(b1[0], b2[0])
   iy1 = max(b1[1], b2[1])
@@ -143,9 +207,14 @@ def runDetection(volumeNumpy: np.ndarray) -> list:
   zs = list(range(0, max(zSize - pZ, 0) + 1, strideZ)) or [0]
   allBoxes = []
   allScores = []
+  totalPatches = len(xs) * len(ys) * len(zs)
+  patchIdx = 0
   for ox in xs:
     for oy in ys:
       for oz in zs:
+        patchIdx += 1
+        if patchIdx % 10 == 0 or patchIdx == totalPatches:
+            print(f"... Processing Patch {patchIdx}/{totalPatches} ...", flush=True)
         ex = min(ox + pX, xSize)
         ey = min(oy + pY, ySize)
         ez = min(oz + pZ, zSize)
@@ -156,27 +225,31 @@ def runDetection(volumeNumpy: np.ndarray) -> list:
           patch = pad
         t = torch.from_numpy(patch).float()
         t = t.permute(2, 1, 0).unsqueeze(0).unsqueeze(0).to(device)
-        with autocast(enabled=True):
+        isCuda = torch.cuda.is_available()
+        with torch.amp.autocast(device_type="cuda" if isCuda else "cpu", enabled=isCuda):
           try:
             if hasattr(detectorInstance, "network"):
-              pred = detectorInstance.network({"image": t})
+              pred = detectorInstance([t[0]])
             else:
-              pred = detectorInstance(t)
+              pred = detectorInstance([t[0]])
             if isinstance(pred, dict):
               boxes = pred.get("box", pred.get("boxes", torch.zeros(0, 6)))
-              scores = pred.get("label_scores", pred.get("scores", torch.zeros(0)))
+              scores = pred.get("labels_scores", pred.get("label_scores", pred.get("scores", torch.zeros(0))))
             elif isinstance(pred, list) and len(pred) > 0 and isinstance(pred[0], dict):
               boxes = pred[0].get("box", pred[0].get("boxes", torch.zeros(0, 6)))
-              scores = pred[0].get("label_scores", pred[0].get("scores", torch.zeros(0)))
+              scores = pred[0].get("labels_scores", pred[0].get("label_scores", pred[0].get("scores", torch.zeros(0))))
             else:
               boxes = torch.zeros(0, 6)
               scores = torch.zeros(0)
-          except Exception:
+          except Exception as e:
+            print(f"Inference Err: {e}")
             boxes = torch.zeros(0, 6)
             scores = torch.zeros(0)
         boxesCpu = boxes.cpu().numpy()
         scoresCpu = scores.cpu().numpy()
         for box, score in zip(boxesCpu, scoresCpu):
+          if float(score) < settings.det_score_threshold:
+            continue
           gx1 = box[0] + ox
           gy1 = box[1] + oy
           gz1 = box[2] + oz
@@ -185,19 +258,25 @@ def runDetection(volumeNumpy: np.ndarray) -> list:
           gz2 = box[5] + oz
           allBoxes.append([gx1, gy1, gz1, gx2, gy2, gz2])
           allScores.append(float(score))
+  print(f"... Total Candidates Before Nms: {len(allBoxes)} ...", flush=True)
   detections = []
+  dims = {"depth": zSize, "height": ySize, "width": xSize}
   if allBoxes:
     boxesT = torch.tensor(allBoxes, dtype=torch.float32)
     scoresT = torch.tensor(allScores, dtype=torch.float32)
+    topK = min(settings.det_pre_nms_top_k, scoresT.numel())
+    topScores, topIdx = scoresT.topk(topK)
+    boxesT = boxesT[topIdx]
+    scoresT = topScores
     keep = nms3d(boxesT, scoresT, iouThresh=settings.det_nms_thr)
     finalBoxes = boxesT[keep].numpy().tolist()
     finalScores = scoresT[keep].numpy().tolist()
+    print(f"... After Nms: {len(finalBoxes)} Detections ...", flush=True)
     for b, s in zip(finalBoxes, finalScores):
-      detections.append({
-        "bbox": b,
-        "detectionScore": s
-      })
-  return detections
+      if float(s) < settings.det_score_threshold:
+        continue
+      detections.append({"bbox": b, "detectionScore": s})
+  return detections, dims
 @torch.no_grad()
 def runClassifier(patchNumpy: np.ndarray) -> tuple:
   global classifierInstance
@@ -205,11 +284,40 @@ def runClassifier(patchNumpy: np.ndarray) -> tuple:
     loadModel()
   device = next(classifierInstance.parameters()).device
   tensor = torch.from_numpy(patchNumpy).float().unsqueeze(0).unsqueeze(0).to(device)
-  with autocast(enabled=True):
+  isCuda = torch.cuda.is_available()
+  with torch.amp.autocast(device_type="cuda" if isCuda else "cpu", enabled=isCuda):
     try:
       logit = classifierInstance(tensor)
       probMalignant = F.softmax(logit, dim=1)[0, 1].item()
     except Exception:
       probMalignant = 0.5
-  riskLabel = "malignant" if probMalignant >= 0.5 else "benign"
+  riskLabel = "malignant" if probMalignant >= settings.cls_score_threshold else "benign"
   return probMalignant, riskLabel
+@torch.no_grad()
+def runEfficientNet(sliceRgb: np.ndarray) -> dict:
+  global efficientnetInstance
+  if efficientnetInstance is None:
+    loadEfficientNet()
+  if efficientnetInstance is None:
+    return {"label": "normal", "probabilities": {"cancer": 0.0, "benign": 0.0, "infection": 0.0, "normal": 1.0}}
+  device = next(efficientnetInstance.parameters()).device
+  mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
+  std = np.array([0.5, 0.5, 0.5], dtype=np.float32)
+  imgF = sliceRgb.astype(np.float32) / 255.0
+  imgNorm = (imgF - mean) / std
+  tensor = torch.from_numpy(imgNorm.transpose(2, 0, 1)).float().unsqueeze(0).to(device)
+  try:
+    logit = efficientnetInstance(tensor)
+    probs = F.softmax(logit, dim=1)[0].cpu().numpy()
+  except Exception:
+    probs = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float32)
+  predIdx = int(probs.argmax())
+  return {
+    "label": efficientnetLabels[predIdx],
+    "probabilities": {
+      "cancer": float(probs[0]),
+      "benign": float(probs[1]),
+      "infection": float(probs[2]),
+      "normal": float(probs[3]),
+    }
+  }

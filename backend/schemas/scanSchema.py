@@ -1,16 +1,17 @@
+from typing import Any, Optional, List
 from pydantic import BaseModel
 from datetime import datetime
-from typing import Optional
+from uuid import UUID
 class UploadResponse(BaseModel):
-  scanId: str
+  scanId: UUID
   status: str
   estimatedWaitSeconds: int
 class ScanStatusResponse(BaseModel):
-  scanId: str
+  scanId: UUID
   status: str
   errorMessage: Optional[str] = None
 class NoduleResult(BaseModel):
-  id: int
+  id: UUID
   bboxX1: float
   bboxY1: float
   bboxZ1: float
@@ -24,20 +25,46 @@ class NoduleResult(BaseModel):
   detectionScore: float
   riskScore: Optional[float] = None
   riskLabel: Optional[str] = None
-class ScanResult(BaseModel):
-  scanId: str
-  status: str
+  growthRateMmPerMonth: Optional[float] = None
+  efficientnetLabel: Optional[str] = None
+  efficientnetCancer: Optional[float] = None
+  efficientnetBenign: Optional[float] = None
+  efficientnetInfection: Optional[float] = None
+  efficientnetNormal: Optional[float] = None
+  gradCamUrlAxial: Optional[str] = None
+  gradCamUrlCoronal: Optional[str] = None
+  gradCamUrlSagittal: Optional[str] = None
+  rawPatchUrl: Optional[str] = None
+  gradCamVolumeUrl: Optional[str] = None
+  isotropicSpacing: float = 1.0
+class LongitudinalEntry(BaseModel):
+  scanId: UUID
+  createdAt: datetime
   noduleCount: int
+  overallRiskScore: Optional[float] = None
+  nodules: list[NoduleResult] = []
+class ScanResult(BaseModel):
+  scanId: UUID
+  status: str
+  createdAt: datetime
+  patientName: Optional[str] = None
+  noduleCount: int
+  linkedScanId: Optional[UUID] = None
   lungRadsCategory: Optional[str] = None
   highestRiskLabel: Optional[str] = None
   overallRiskScore: Optional[float] = None
-  findings: Optional[list] = None
+  findings: Optional[Any] = None
   doctorAdvice: Optional[str] = None
+  patientMeta: Optional[dict] = None
   nodules: list[NoduleResult] = []
 class ScanSummary(BaseModel):
-  scanId: str
+  scanId: UUID
   originalFilename: str
   createdAt: datetime
   status: str
   noduleCount: Optional[int] = None
   highestRiskLabel: Optional[str] = None
+  patientName: Optional[str] = None
+class ScanHistoryResponse(BaseModel):
+  scans: list[ScanSummary]
+  total: int

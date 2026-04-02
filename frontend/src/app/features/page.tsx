@@ -52,7 +52,7 @@ export default function FeaturesPage() {
           />
         </div>
         <div className="mt-24 text-center">
-          <Link href="/register" className="inline-flex items-center gap-2 px-8 py-4 rounded bg-teal-600 hover:bg-teal-700 text-white transition-all shadow-sm">
+          <Link href="/register" className="inline-flex items-center gap-2 px-8 py-4 rounded bg-teal-600 hover:bg-teal-700 text-white transition-all shadow-sm cursor-pointer">
             {t("hero.ctaPrimary")} <ChevronRight className="w-4 h-4" />
           </Link>
         </div>

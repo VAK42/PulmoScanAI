@@ -16,3 +16,6 @@ export const getUsage = async (): Promise<UsageInfo> => {
   const response = await apiClient.get("/user/usage");
   return response.data;
 };
+export const deleteProfile = async (): Promise<void> => {
+  await apiClient.delete("/user/profile");
+};

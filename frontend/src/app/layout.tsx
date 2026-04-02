@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Inter } from "next/font/google";
+import AuthHydrator from "@/components/AuthHydrator";
 import Navbar from "@/components/Navbar";
 import "./globals.css";
 const inter = Inter({
@@ -21,6 +22,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning className={`${inter.variable} antialiased`}>
       <body className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-200 transition-colors duration-300">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          <AuthHydrator />
           <Navbar />
           <div className="pt-20">
             {children}

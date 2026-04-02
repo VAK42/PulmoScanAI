@@ -1,9 +1,11 @@
 import time
 from schemas.paymentSchema import CreatePaymentRequest, PaymentResponse
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from datetime import datetime, timedelta, timezone
 from models.transactionModel import Transaction
 from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import getCurrentUser
+from models.planModel import Plan
 from models.userModel import User
 from core.config import settings
 from core.database import getDb
@@ -17,41 +19,70 @@ payosClient = PayOS(
 )
 @router.post("/create", response_model=PaymentResponse)
 async def createPayment(req: CreatePaymentRequest, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
-  plan = req.plan.lower()
-  prices = {"pro": 7595000, "ultra": 25375000}
-  if plan not in prices:
+  targetPlanId = req.plan.lower()
+  planResult = await db.execute(select(Plan).where(Plan.planId == targetPlanId))
+  planRecord = planResult.scalar_one_or_none()
+  userPlan = user.plan
+  if userPlan and not userPlan.isDefault:
+      raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Subscription Already Active! Please Wait For Expiration To Change Plans.")
+  if not planRecord or not planRecord.isActive or planRecord.priceVnd <= 0:
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Plan Selection!")
-  orderCode = int(time.time() * 1000) % 9007199254740991
+  orderCode = int(time.time())
   tx = Transaction(
     orderCode=orderCode,
     userId=user.id,
-    plan=plan,
+    plan=targetPlanId,
     status="pending"
   )
   db.add(tx)
   await db.commit()
   domain = settings.frontend_url
   try:
-    paymentData = {
-      "orderCode": orderCode,
-      "amount": prices[plan],
-      "description": f"PulmoScan {plan.capitalize()}",
-      "cancelUrl": f"{domain}/",
-      "returnUrl": f"{domain}/dashboard"
-    }
-    try:
-      from payos.types import CreatePaymentLinkRequest
-      payment_request = CreatePaymentLinkRequest(**paymentData)
-      result = payosClient.createPaymentLink(payment_request)
-      checkoutUrl = getattr(result, "checkoutUrl", "")
-    except AttributeError:
-      result = payosClient.payment_requests.create(payment_data=paymentData)
-      checkoutUrl = getattr(result, "checkoutUrl", "")
-    if not checkoutUrl:
+    from payos.types import CreatePaymentLinkRequest
+    payment_request = CreatePaymentLinkRequest(
+      order_code=orderCode,
+      amount=planRecord.priceVnd,
+      description=f"PulmoScan {planRecord.nameEn}",
+      cancel_url=f"{domain}/",
+      return_url=f"{domain}/dashboard",
+      items=[{
+        "name": f"PulmoScan {planRecord.nameEn} Plan",
+        "quantity": 1,
+        "price": planRecord.priceVnd
+      }],
+      buyer_name=user.fullName,
+      buyer_email=user.email
+    )
+    result = payosClient.payment_requests.create(payment_data=payment_request)
+    checkout_url = getattr(result, "checkout_url", "")
+    if not checkout_url:
        raise ValueError("Checkout URL Is Empty!")
-    return PaymentResponse(checkoutUrl=checkoutUrl)
+    return PaymentResponse(checkoutUrl=checkout_url)
   except Exception as e:
+    print(f"PAYOS ERROR: {str(e)}")
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+@router.get("/sync/{orderCode}")
+async def syncStatus(orderCode: int, db: AsyncSession = Depends(getDb)):
+  try:
+    info = payosClient.getPaymentLinkInformation(orderCode)
+    if info.status == "PAID":
+      result = await db.execute(select(Transaction).where(Transaction.orderCode == orderCode))
+      tx = result.scalar_one_or_none()
+      if not tx:
+         result = await db.execute(select(Transaction).where(Transaction.status == "pending").order_by(Transaction.createdAt.desc()).limit(1))
+         tx = result.scalar_one_or_none()
+      if tx and tx.status == "pending":
+          tx.status = "success"
+          uResult = await db.execute(select(User).where(User.id == tx.userId))
+          user = uResult.scalar_one_or_none()
+          if user:
+            user.subscriptionPlan = tx.plan
+            user.subscriptionExpiresAt = datetime.now(timezone.utc) + timedelta(days=30)
+          await db.commit()
+          return {"status": "updated", "plan": tx.plan}
+    return {"status": info.status}
+  except Exception as e:
+    return {"status": "error", "detail": str(e)}
 @router.post("/webhook")
 async def webhookHandler(request: Request, db: AsyncSession = Depends(getDb)):
   try:
@@ -72,6 +103,7 @@ async def webhookHandler(request: Request, db: AsyncSession = Depends(getDb)):
           user = userResult.scalar_one_or_none()
           if user:
             user.subscriptionPlan = tx.plan
+            user.subscriptionExpiresAt = datetime.now(timezone.utc) + timedelta(days=30)
           await db.commit()
     return {"error": 0, "message": "Ok", "data": None}
   except Exception as e:
