@@ -1,17 +1,22 @@
 "use client";
+import { ArrowUpRight, ArrowRight } from "lucide-react";
+import { useEffect, useState } from "react";
 import { formatRiskScore, getRiskBgColor } from "@/utils/formatters";
 import { ScanResult, NoduleResult } from "@/types";
 import { useI18nStore } from "@/store/i18nStore";
-import { useEffect, useState } from "react";
+import NoduleVisualizer3D from "./NoduleVisualizer3D";
+import NoduleDetailModal from "./NoduleDetailModal";
 interface ReportCardProps {
   result: ScanResult;
 }
 export default function ReportCard({ result }: ReportCardProps) {
   const { t } = useI18nStore();
+  const is2D = result.findings?.is2D;
   const riskPercentage = result.overallRiskScore ? result.overallRiskScore * 100 : 0;
   const circumference = 2 * Math.PI * 60;
   const targetOffset = circumference - (riskPercentage / 100) * circumference;
   const [currentOffset, setCurrentOffset] = useState(circumference);
+  const [activeNodule, setActiveNodule] = useState<NoduleResult | null>(null);
   useEffect(() => {
     const t = setTimeout(() => setCurrentOffset(targetOffset), 100);
     return () => clearTimeout(t);
@@ -21,29 +26,29 @@ export default function ReportCard({ result }: ReportCardProps) {
     <div className="space-y-6">
       {result.patientMeta && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm transition-colors">
-          <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-4 uppercase tracking-widest">{t("card.profile.title")}</h3>
+          <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-4 tracking-widest">{t("card.profile.title")}</h3>
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
             <div className="space-y-1">
               <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.name")}</div>
-              <div className="text-lg text-slate-900 dark:text-white font-light italic truncate">{result.patientName}</div>
+              <div className="text-lg text-slate-900 dark:text-white font-light truncate">{result.patientName}</div>
             </div>
             <div className="space-y-1">
               <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.age")}</div>
-              <div className="text-lg text-slate-900 dark:text-white font-light italic">{result.patientMeta.age} {t("card.profile.years")}</div>
+              <div className="text-lg text-slate-900 dark:text-white font-light">{result.patientMeta.age} {t("card.profile.years")}</div>
             </div>
             <div className="space-y-1">
               <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.gender")}</div>
-              <div className="text-lg text-slate-900 dark:text-white font-light italic capitalize">{result.patientMeta.gender}</div>
+              <div className="text-lg text-slate-900 dark:text-white font-light capitalize">{result.patientMeta.gender}</div>
             </div>
             <div className="space-y-1">
               <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.smoke")}</div>
-              <div className="text-lg text-slate-900 dark:text-white font-light italic">
+              <div className="text-lg text-slate-900 dark:text-white font-light">
                 {result.patientMeta.smokingHistory ? `${t("card.profile.yes")} (${result.patientMeta.smokingYears} ${t("card.profile.yrs")})` : t("card.profile.no")}
               </div>
             </div>
             <div className="space-y-1">
               <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.family")}</div>
-              <div className="text-lg text-slate-900 dark:text-white font-light italic">{result.patientMeta.familyHistory ? t("card.profile.familyYes") : t("card.profile.familyNo")}</div>
+              <div className="text-lg text-slate-900 dark:text-white font-light">{result.patientMeta.familyHistory ? t("card.profile.familyYes") : t("card.profile.familyNo")}</div>
             </div>
           </div>
         </div>
@@ -89,18 +94,18 @@ export default function ReportCard({ result }: ReportCardProps) {
                 {t("card.none")}
               </span>
             )}
-            {result.lungRadsCategory && (
+            {result.lungRadsCategory && !is2D && (
               <span className="px-4 py-2 rounded text-sm border border-teal-200 dark:border-teal-800/30 bg-teal-50 dark:bg-teal-900/20 text-teal-600 dark:text-teal-400 font-medium tracking-tight">
                 LR-{result.lungRadsCategory}
               </span>
             )}
           </div>
-          <div className="text-sm text-slate-500 dark:text-slate-400">{t("card.high")} & {t("card.lungRads")}</div>
+          <div className="text-sm text-slate-500 dark:text-slate-400 font-light tracking-wide">{t("card.high")} {!is2D && `& ${t("card.lungRads")}`}</div>
         </div>
       </div>
       {Array.isArray(result.findings) && result.findings.length > 0 && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm transition-colors">
-          <h3 className="text-lg text-slate-900 dark:text-white mb-4 italic font-light">{t("card.find")}</h3>
+          <h3 className="text-lg text-slate-900 dark:text-white mb-4 font-light">{t("card.find")}</h3>
           <div className="space-y-3">
             {result.findings.map((finding: string, i: number) => (
               <div key={i} className="flex gap-3 items-start">
@@ -114,12 +119,18 @@ export default function ReportCard({ result }: ReportCardProps) {
         </div>
       )}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm transition-colors">
-        <h3 className="text-lg text-slate-900 dark:text-white mb-4 italic font-light">{t("card.rec")}</h3>
+        <h3 className="text-lg text-slate-900 dark:text-white mb-4 font-light">{t("card.rec")}</h3>
         <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed ">{result.doctorAdvice}</p>
       </div>
+      {!is2D && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm transition-colors">
+          <h3 className="text-lg text-slate-900 dark:text-white mb-4 tracking-tight">{t("res.viz.title")}</h3>
+          <NoduleVisualizer3D result={result} onNoduleClick={setActiveNodule} />
+        </div>
+      )}
       {result.nodules.length > 0 && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm transition-colors">
-          <h3 className="text-lg text-slate-900 dark:text-white mb-4 italic font-light">{t("card.det")}</h3>
+          <h3 className="text-lg text-slate-900 dark:text-white mb-4 tracking-tight">{t("card.det")}</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -130,42 +141,41 @@ export default function ReportCard({ result }: ReportCardProps) {
                   <th className="text-left py-4 px-4">{t("card.table.det")}</th>
                   <th className="text-left py-4 px-4">{t("card.table.risk")}</th>
                   <th className="text-left py-4 px-4">{t("card.table.label")}</th>
-                  <th className="text-left py-4 px-4">{t("eft.label")}</th>
+                  <th className="text-left py-4 px-4">{t("card.table.growth")}</th>
+                  <th className="text-right py-4 px-4">{t("dash.table.actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
                 {result.nodules.map((nodule: NoduleResult, i: number) => (
                   <tr key={nodule.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="py-4 px-4 text-slate-900 dark:text-slate-300 ">{i + 1}</td>
-                    <td className="py-4 px-4 text-slate-700 dark:text-slate-300 font-mono text-xs whitespace-nowrap">
-                      <div className="text-slate-500 dark:text-slate-400 mb-1 tracking-widest uppercase text-[9px]">{t("card.table.center")}:</div>
-                      <div>({nodule.centerXMm.toFixed(1)}, {nodule.centerYMm.toFixed(1)}, {nodule.centerZMm.toFixed(1)})</div>
-                      <div className="text-slate-500 dark:text-slate-400 mt-2 mb-1 tracking-widest uppercase text-[9px]">{t("card.table.bbox")}:</div>
-                      <div>[{nodule.bboxX1.toFixed(1)}, {nodule.bboxY1.toFixed(1)}, {nodule.bboxZ1.toFixed(1)}]</div>
-                      <div>[{nodule.bboxX2.toFixed(1)}, {nodule.bboxY2.toFixed(1)}, {nodule.bboxZ2.toFixed(1)}]</div>
-                    </td>
-                    <td className="py-4 px-4 text-slate-900 dark:text-slate-300 ">{nodule.diameterMm.toFixed(1)}MM</td>
-                    <td className="py-4 px-4 text-slate-900 dark:text-slate-300 ">{(nodule.detectionScore * 100).toFixed(1)}%</td>
-                    <td className="py-4 px-4">
+                     <td className="py-4 px-4 text-slate-700 dark:text-slate-300 font-mono text-[10px] max-w-[180px] truncate group">
+                       <span className="text-slate-500 dark:text-slate-400 mr-1">{t("card.table.center")}:</span>
+                       ({nodule.centerXMm.toFixed(1)}, {nodule.centerYMm.toFixed(1)}, {nodule.centerZMm.toFixed(1)})
+                       <span className="text-slate-400 dark:text-slate-600 mx-2">|</span>
+                       <span className="text-slate-500 dark:text-slate-400 mr-1">{t("card.table.bbox")}:</span>
+                       [{nodule.bboxX1.toFixed(1)}, {nodule.bboxY1.toFixed(1)}, {nodule.bboxZ1.toFixed(1)}] - [{nodule.bboxX2.toFixed(1)}, {nodule.bboxY2.toFixed(1)}, {nodule.bboxZ2.toFixed(1)}]
+                     </td>
+                    <td className="py-4 px-4 text-slate-900 dark:text-slate-300 whitespace-nowrap truncate">{nodule.diameterMm.toFixed(1)}MM</td>
+                    <td className="py-4 px-4 text-slate-900 dark:text-slate-300 whitespace-nowrap truncate">{(nodule.detectionScore * 100).toFixed(1)}%</td>
+                    <td className="py-4 px-4 whitespace-nowrap truncate">
                       <span className="text-slate-900 dark:text-slate-300 ">{formatRiskScore(nodule.riskScore || 0)}</span>
                     </td>
-                    <td className="py-4 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[11px] border font-light ${getRiskBgColor(nodule.riskLabel)}`}>
+                    <td className="py-4 px-4 whitespace-nowrap">
+                      <span className={`inline-block px-2 py-0.5 rounded text-[11px] border font-light whitespace-nowrap ${getRiskBgColor(nodule.riskLabel)}`}>
                         {nodule.riskLabel ? t(`eft.${nodule.riskLabel}` as any) : t("card.none")}
                       </span>
                     </td>
-                    <td className="py-4 px-4">
-                      {nodule.efficientnetLabel ? (
-                        <span className={`px-2 py-0.5 rounded text-[11px] border font-light ${nodule.efficientnetLabel === "cancer" ? "bg-red-50 border-red-200 text-red-700 dark:bg-red-900/20 dark:border-red-800 dark:text-red-400" :
-                          nodule.efficientnetLabel === "benign" ? "bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-900/20 dark:border-amber-800 dark:text-amber-400" :
-                            nodule.efficientnetLabel === "infection" ? "bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-900/20 dark:border-blue-800 dark:text-blue-400" :
-                              "bg-teal-50 border-teal-200 text-teal-700 dark:bg-teal-900/20 dark:border-teal-800 dark:text-teal-400"
-                          }`}>
-                          {t(`eft.${nodule.efficientnetLabel}` as any)}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-slate-400 dark:text-slate-600 font-light lowercase">{t("pricing.ultra.title")}</span>
-                      )}
+                    <td className="py-4 px-4 whitespace-nowrap">
+                      {nodule.growthRateMmPerMonth !== null ? (
+                        <div className={`flex items-center gap-1 text-[11px] font-mono whitespace-nowrap ${nodule.growthRateMmPerMonth > 0 ? "text-red-500" : "text-teal-500"}`}>
+                          {nodule.growthRateMmPerMonth > 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowRight className="w-3 h-3" />}
+                          {nodule.growthRateMmPerMonth.toFixed(2)}MM/MO
+                        </div>
+                      ) : <span className="text-slate-300 dark:text-slate-700 whitespace-nowrap">--</span>}
+                    </td>
+                    <td className="py-4 px-4 text-right whitespace-nowrap">
+                      <button onClick={() => setActiveNodule(nodule)} className="p-2 rounded bg-teal-50 dark:bg-teal-900/20 text-teal-600 dark:text-teal-400 border border-teal-100 dark:border-teal-800/50 hover:bg-teal-100 dark:hover:bg-teal-900/40 transition-all cursor-pointer"><ArrowRight className="w-4 h-4" /></button>
                     </td>
                   </tr>
                 ))}
@@ -174,6 +184,7 @@ export default function ReportCard({ result }: ReportCardProps) {
           </div>
         </div>
       )}
+      {activeNodule && <NoduleDetailModal nodule={activeNodule} onClose={() => setActiveNodule(null)} />}
     </div>
   )
 }

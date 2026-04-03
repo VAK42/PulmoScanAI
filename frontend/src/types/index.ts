@@ -54,9 +54,9 @@ export interface NoduleResult {
   efficientnetBenign: number | null;
   efficientnetInfection: number | null;
   efficientnetNormal: number | null;
-  gradCamAxialPath: string | null;
-  gradCamCoronalPath: string | null;
-  gradCamSagittalPath: string | null;
+  gradCamUrlAxial: string | null;
+  gradCamUrlCoronal: string | null;
+  gradCamUrlSagittal: string | null;
   rawPatchUrl: string | null;
   gradCamVolumeUrl: string | null;
   isotropicSpacing: number;

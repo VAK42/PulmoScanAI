@@ -20,7 +20,6 @@ function EfficientNet2DPanel({ probs, label, scanId, t }: { probs: Record<string
   const [viewMode, setViewMode] = useState<"heatmap" | "original" | "structural" | "circled">("heatmap");
   const bars = [
     { key: "cancer", labelText: t("eft.cancer"), color: "bg-red-500" },
-    { key: "malignant", labelText: t("eft.malignant"), color: "bg-red-500" },
     { key: "benign", labelText: t("eft.benign"), color: "bg-amber-500" },
     { key: "infection", labelText: t("eft.infection"), color: "bg-blue-500" },
     { key: "normal", labelText: t("eft.normal"), color: "bg-teal-500" },
@@ -40,7 +39,7 @@ function EfficientNet2DPanel({ probs, label, scanId, t }: { probs: Record<string
           </div>
         </div>
         <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity">
-          <span className="text-[10px] text-white/50 font-mono tracking-tighter tabular-nums">{viewMode} {t("eft.modeActive")}</span>
+          <span className="text-[10px] text-white/50 font-mono tracking-tighter tabular-nums">{viewMode === "heatmap" ? t("eft.heatmap") : viewMode === "original" ? t("eft.original") : viewMode === "structural" ? t("eft.structural") : t("eft.circled")} {t("eft.modeActive")}</span>
           <Search className="w-4 h-4 text-white/50" />
         </div>
       </div>
@@ -117,7 +116,7 @@ export default function ResultPage() {
               <div className="absolute inset-3 w-18 h-18 border-4 border-transparent border-t-slate-400 dark:border-t-slate-600 rounded-full animate-spin" style={{ animationDirection: "reverse", animationDuration: "1.5s" }} />
             </div>
             <div className="text-center">
-              <h2 className="text-2xl text-slate-900 dark:text-white font-light mb-2 italic">
+              <h2 className="text-2xl text-slate-900 dark:text-white font-light mb-2">
                 {currentStatus === "pending" ? t("res.queued") : t("res.analyzing")}
               </h2>
               <p className="text-slate-500 dark:text-slate-400 font-light">
@@ -135,8 +134,8 @@ export default function ResultPage() {
             <div className="w-20 h-20 rounded bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center justify-center">
               <AlertCircle className="w-10 h-10 text-red-500 dark:text-red-400" />
             </div>
-            <h2 className="text-2xl text-slate-900 dark:text-white font-light italic">{t("res.fail")}</h2>
-            <p className="text-red-600 dark:text-red-400 font-light italic">{errorMessage || t("res.fail.desc")}</p>
+            <h2 className="text-2xl text-slate-900 dark:text-white font-light">{t("res.fail")}</h2>
+            <p className="text-red-600 dark:text-red-400 font-light">{errorMessage || t("res.fail.desc")}</p>
             <Link href="/upload" className={`${btnPrimary} px-10 py-3 uppercase tracking-wider font-medium`}>
               {t("res.retry")}
             </Link>
@@ -152,8 +151,8 @@ export default function ResultPage() {
             <div className="w-20 h-20 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
               <Search className="w-10 h-10 text-slate-400" />
             </div>
-            <h2 className="text-2xl text-slate-900 dark:text-white font-light italic">{t("res.noResults")}</h2>
-            <p className="text-slate-500 dark:text-slate-400 text-center max-w-sm font-light italic">
+            <h2 className="text-2xl text-slate-900 dark:text-white font-light">{t("res.noResults")}</h2>
+            <p className="text-slate-500 dark:text-slate-400 text-center max-w-sm font-light">
               {t("res.noResults.desc")}
             </p>
             <button onClick={() => window.location.reload()} className={`${btnPrimary} px-10 py-3 uppercase tracking-wider font-medium`}>
@@ -171,7 +170,7 @@ export default function ResultPage() {
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 border-b border-slate-200 dark:border-slate-800 pb-8">
               <div>
                 <h1 className="text-4xl text-slate-900 dark:text-white font-light italic tracking-tight">{t("res.title")}</h1>
-                <p className="text-slate-500 dark:text-slate-400 mt-1 font-light italic">{result.patientName} · {new Date(result.createdAt).toLocaleDateString()}</p>
+                <p className="text-slate-500 dark:text-slate-400 mt-1 font-light">{result.patientName} · {new Date(result.createdAt).toLocaleDateString()}</p>
               </div>
               <button onClick={handleDownloadPdf} disabled={isDownloading} className={`${btnOutline} px-8 py-3 gap-2 font-medium uppercase tracking-wider`}>
                 {isDownloading ? <Loader2 className="w-4 h-4 animate-spin text-teal-500" /> : <Download className="w-4 h-4 text-teal-500" />}
@@ -183,7 +182,7 @@ export default function ResultPage() {
               <div className="space-y-10 pt-6 animate-fade-in">
                 <div className="border-l-4 border-teal-500 pl-6">
                   <h2 className="text-2xl text-slate-900 dark:text-white font-light italic">{t("res.2d.viz")}</h2>
-                  <p className="text-slate-500 dark:text-slate-400 text-sm italic font-light">{t("res.eft.2dDesc")}</p>
+                  <p className="text-slate-500 dark:text-slate-400 text-sm font-light">{t("res.eft.2dDesc")}</p>
                 </div>
                 <div className="max-w-2xl mx-auto">
                   <EfficientNet2DPanel probs={result.findings.probabilities} label={result.highestRiskLabel} scanId={scanId} t={t} />
