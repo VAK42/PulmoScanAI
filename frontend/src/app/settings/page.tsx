@@ -102,7 +102,7 @@ export default function SettingsPage() {
           <span className="text-sm font-light">{t("plan.backDash")}</span>
         </Link>
         <div className="mb-12">
-          <h1 className="text-4xl text-slate-900 dark:text-white font-light tracking-tight italic uppercase">{t("settings.title")}</h1>
+          <h1 className="text-4xl text-slate-900 dark:text-white font-light tracking-tight italic">{t("settings.title")}</h1>
           <p className="text-slate-500 dark:text-slate-400 mt-2 font-light">{t("settings.subtitle")}</p>
         </div>
         {msg && (
@@ -120,7 +120,7 @@ export default function SettingsPage() {
             <form onSubmit={handleUpdateProfile} className="p-8 space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div className="space-y-2">
-                  <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">{t("auth.email")}</label>
+                  <label className="text-xs font-medium text-slate-500 tracking-wider">{t("auth.email")}</label>
                   <div className="relative">
                     <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                     <input type="email" value={user?.email} readOnly className={`${inputBase} opacity-60 cursor-not-allowed`} />
@@ -128,7 +128,7 @@ export default function SettingsPage() {
                   <p className="text-[10px] text-slate-400 italic">{t("settings.email.readonly")}</p>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">{t("auth.fullName")}</label>
+                  <label className="text-xs font-medium text-slate-500 tracking-wider">{t("auth.fullName")}</label>
                   <div className="relative">
                     <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                     <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} required className={inputBase} />
@@ -148,21 +148,21 @@ export default function SettingsPage() {
             <form onSubmit={handleChangePassword} className="p-8 space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="space-y-2">
-                  <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">{t("auth.password")}</label>
+                  <label className="text-xs font-medium text-slate-500 tracking-wider">{t("auth.password")}</label>
                   <div className="relative">
                     <Shield className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                     <input type="password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} required className={inputBase} />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">{t("auth.reset.newPassword")}</label>
+                  <label className="text-xs font-medium text-slate-500 tracking-wider">{t("auth.reset.newPassword")}</label>
                   <div className="relative">
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                     <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required className={inputBase} />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-medium text-slate-500 uppercase tracking-wider">{t("auth.confirm")}</label>
+                  <label className="text-xs font-medium text-slate-500 tracking-wider">{t("auth.confirm")}</label>
                   <div className="relative">
                     <CheckCircle className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                     <input type="password" value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} required className={inputBase} />

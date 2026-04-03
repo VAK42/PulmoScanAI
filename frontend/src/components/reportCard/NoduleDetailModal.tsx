@@ -86,7 +86,7 @@ export default function NoduleDetailModal({ nodule, onClose }: NoduleDetailModal
                 )}
                 <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded border border-slate-100 dark:border-slate-800 text-center">
                   <div className="text-[10px] text-slate-400 mb-1">{t("card.table.isotropic")}</div>
-                  <div className="text-xl text-slate-900 dark:text-white uppercase">{nodule.isotropicSpacing.toFixed(2)} MM</div>
+                  <div className="text-xl text-slate-900 dark:text-white">{nodule.isotropicSpacing.toFixed(2)} MM</div>
                 </div>
               </div>
             </div>

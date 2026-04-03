@@ -29,25 +29,25 @@ export default function ReportCard({ result }: ReportCardProps) {
           <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-4 tracking-widest">{t("card.profile.title")}</h3>
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
             <div className="space-y-1">
-              <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.name")}</div>
+              <div className="text-xs text-slate-400 dark:text-slate-500 tracking-tighter">{t("card.profile.name")}</div>
               <div className="text-lg text-slate-900 dark:text-white font-light truncate">{result.patientName}</div>
             </div>
             <div className="space-y-1">
-              <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.age")}</div>
+              <div className="text-xs text-slate-400 dark:text-slate-500 tracking-tighter">{t("card.profile.age")}</div>
               <div className="text-lg text-slate-900 dark:text-white font-light">{result.patientMeta.age} {t("card.profile.years")}</div>
             </div>
             <div className="space-y-1">
-              <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.gender")}</div>
+              <div className="text-xs text-slate-400 dark:text-slate-500 tracking-tighter">{t("card.profile.gender")}</div>
               <div className="text-lg text-slate-900 dark:text-white font-light capitalize">{result.patientMeta.gender}</div>
             </div>
             <div className="space-y-1">
-              <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.smoke")}</div>
+              <div className="text-xs text-slate-400 dark:text-slate-500 tracking-tighter">{t("card.profile.smoke")}</div>
               <div className="text-lg text-slate-900 dark:text-white font-light">
                 {result.patientMeta.smokingHistory ? `${t("card.profile.yes")} (${result.patientMeta.smokingYears} ${t("card.profile.yrs")})` : t("card.profile.no")}
               </div>
             </div>
             <div className="space-y-1">
-              <div className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-tighter">{t("card.profile.family")}</div>
+              <div className="text-xs text-slate-400 dark:text-slate-500 tracking-tighter">{t("card.profile.family")}</div>
               <div className="text-lg text-slate-900 dark:text-white font-light">{result.patientMeta.familyHistory ? t("card.profile.familyYes") : t("card.profile.familyNo")}</div>
             </div>
           </div>

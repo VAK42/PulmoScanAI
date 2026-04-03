@@ -46,7 +46,7 @@ function EfficientNet2DPanel({ probs, label, scanId, t }: { probs: Record<string
       <div className="p-4 rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 space-y-3 shadow-sm">
         <div className="flex items-center justify-between">
           <span className="text-xs text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5"><Activity className="w-3.5 h-3.5 text-teal-500" />{t("eft.label")}</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded border font-medium uppercase tracking-wider ${labelClass}`}>
+          <span className={`text-[10px] px-2 py-0.5 rounded border font-medium tracking-wider ${labelClass}`}>
             {t(`eft.badge`)} · {t(`eft.${label}` as any)}
           </span>
         </div>
@@ -136,7 +136,7 @@ export default function ResultPage() {
             </div>
             <h2 className="text-2xl text-slate-900 dark:text-white font-light">{t("res.fail")}</h2>
             <p className="text-red-600 dark:text-red-400 font-light">{errorMessage || t("res.fail.desc")}</p>
-            <Link href="/upload" className={`${btnPrimary} px-10 py-3 uppercase tracking-wider font-medium`}>
+            <Link href="/upload" className={`${btnPrimary} px-10 py-3 tracking-wider font-medium`}>
               {t("res.retry")}
             </Link>
           </div>
@@ -155,7 +155,7 @@ export default function ResultPage() {
             <p className="text-slate-500 dark:text-slate-400 text-center max-w-sm font-light">
               {t("res.noResults.desc")}
             </p>
-            <button onClick={() => window.location.reload()} className={`${btnPrimary} px-10 py-3 uppercase tracking-wider font-medium`}>
+            <button onClick={() => window.location.reload()} className={`${btnPrimary} px-10 py-3 tracking-wider font-medium`}>
               <RefreshCw className="w-4 h-4 mr-2" />
               {t("res.reload")}
             </button>
@@ -165,14 +165,14 @@ export default function ResultPage() {
           <div className="space-y-10">
             <Link href="/dashboard" className="inline-flex items-center gap-2 text-slate-500 hover:text-teal-600 transition-colors mb-4 group">
               <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-              <span className="text-xs uppercase tracking-widest">{t("plan.backDash")}</span>
+              <span className="text-xs tracking-widest">{t("plan.backDash")}</span>
             </Link>
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 border-b border-slate-200 dark:border-slate-800 pb-8">
               <div>
                 <h1 className="text-4xl text-slate-900 dark:text-white font-light italic tracking-tight">{t("res.title")}</h1>
                 <p className="text-slate-500 dark:text-slate-400 mt-1 font-light">{result.patientName} · {new Date(result.createdAt).toLocaleDateString()}</p>
               </div>
-              <button onClick={handleDownloadPdf} disabled={isDownloading} className={`${btnOutline} px-8 py-3 gap-2 font-medium uppercase tracking-wider`}>
+              <button onClick={handleDownloadPdf} disabled={isDownloading} className={`${btnOutline} px-8 py-3 gap-2 font-medium tracking-wider`}>
                 {isDownloading ? <Loader2 className="w-4 h-4 animate-spin text-teal-500" /> : <Download className="w-4 h-4 text-teal-500" />}
                 {t("res.export")}
               </button>
