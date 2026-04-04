@@ -1,13 +1,13 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { getPatients, Patient } from "@/services/patientService";
 import { uploadScan } from "@/services/scanService";
 import { useI18nStore } from "@/store/i18nStore";
 import { useAuthStore } from "@/store/authStore";
 import UploadZone from "@/components/uploadZone/UploadZone";
 import Link from "next/link";
-export default function UploadPage() {
+function UploadContent() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [scanType, setScanType] = useState<"3d" | "2d">("3d");
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -145,5 +145,17 @@ export default function UploadPage() {
         </form>
       </main>
     </div>
+  )
+}
+
+export default function UploadPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
+        <div className="w-12 h-12 border-4 border-teal-500/30 border-t-teal-600 dark:border-t-teal-400 rounded-full animate-spin" />
+      </div>
+    }>
+      <UploadContent />
+    </Suspense>
   )
 }
