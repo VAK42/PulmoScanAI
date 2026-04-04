@@ -14,7 +14,7 @@ async def applyProductionRlsPolicies():
       await conn.execute(text(f'DROP POLICY IF EXISTS "{table}" ON "{table}";'))
       await conn.execute(text(f'CREATE POLICY "{table}" ON "{table}" AS PERMISSIVE FOR ALL TO service_role USING (true) WITH CHECK (true);'))
     print("Applying Storage Bucket Policies...")
-    buckets = ["ctScans", "reports"]
+    buckets = ["scans", "reports"]
     for bucket in buckets:
       print(f"Securing Storage Bucket: {bucket}")
       await conn.execute(text(f'DROP POLICY IF EXISTS "{bucket}" ON storage.objects;'))

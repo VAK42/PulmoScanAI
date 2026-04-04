@@ -1,11 +1,11 @@
 -- Bucket Policies
-DROP POLICY IF EXISTS "ctScans" ON storage.objects;
-CREATE POLICY "ctScans" ON storage.objects 
+DROP POLICY IF EXISTS "scans" ON storage.objects;
+CREATE POLICY "scans" ON storage.objects 
 AS PERMISSIVE 
 FOR ALL 
 TO service_role, anon, authenticated 
-USING (bucket_id = 'ctScans') 
-WITH CHECK (bucket_id = 'ctScans');
+USING (bucket_id = 'scans') 
+WITH CHECK (bucket_id = 'scans');
 
 DROP POLICY IF EXISTS "reports" ON storage.objects;
 CREATE POLICY "reports" ON storage.objects 
