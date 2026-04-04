@@ -11,7 +11,7 @@ from core.database import getDb
 from typing import List
 from uuid import UUID
 router = APIRouter(prefix="/patients", tags=["Patients"])
-@router.post("/", response_model=PatientResponse)
+@router.post("", response_model=PatientResponse)
 async def createPatient(patientData: PatientCreate, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
   existingResult = await db.execute(select(Patient).where(
     (Patient.userId == user.id) & 
@@ -24,7 +24,7 @@ async def createPatient(patientData: PatientCreate, user: User = Depends(getCurr
   await db.commit()
   await db.refresh(patient)
   return patient
-@router.get("/", response_model=List[PatientResponse])
+@router.get("", response_model=List[PatientResponse])
 async def listPatients(user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):
   result = await db.execute(select(Patient).where(Patient.userId == user.id).order_by(desc(Patient.createdAt)))
   patients = result.scalars().all()
