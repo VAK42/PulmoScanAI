@@ -25,8 +25,10 @@ celeryApp.conf.update(
 )
 @worker_ready.connect
 def preloadModel(sender, **kwargs):
-  from services.inferenceService import loadModel
+  from services.inferenceService import loadModel, loadEfficientNet, loadYOLO
   import logging
-  logging.getLogger(__name__).info("Pre-loading ML Model At Worker Startup...")
+  logging.getLogger(__name__).info("Pre-loading ML Models At Worker Startup...")
   loadModel()
-  logging.getLogger(__name__).info("ML Model Pre-loaded Successfully!")
+  loadEfficientNet()
+  loadYOLO()
+  logging.getLogger(__name__).info("All ML Models Pre-loaded Successfully!")

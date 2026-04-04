@@ -35,11 +35,12 @@ async def generalExceptionHandler(request: Request, exc: Exception):
 @app.on_event("startup")
 async def startup():
   try:
-    from services.inferenceService import loadModel, loadEfficientNet
+    from services.inferenceService import loadModel, loadEfficientNet, loadYOLO
     loadModel()
     loadEfficientNet()
-  except Exception:
-    pass
+    loadYOLO()
+  except Exception as e:
+    print(f"Startup Model Loading Error: {e}")
 @app.get("/")
 async def root():
   return {"Service": "PulmoScanAI API", "Status": "Running"}

@@ -122,13 +122,13 @@ export default function ReportCard({ result }: ReportCardProps) {
         <h3 className="text-lg text-slate-900 dark:text-white mb-4 font-light">{t("card.rec")}</h3>
         <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed ">{result.doctorAdvice}</p>
       </div>
-      {!is2D && (
+      {!is2D && Array.isArray(result.nodules) && result.nodules.length > 0 && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm transition-colors">
           <h3 className="text-lg text-slate-900 dark:text-white mb-4 tracking-tight">{t("res.viz.title")}</h3>
           <NoduleVisualizer3D result={result} onNoduleClick={setActiveNodule} />
         </div>
       )}
-      {result.nodules.length > 0 && (
+      {!is2D && result.nodules.length > 0 && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-6 shadow-sm transition-colors">
           <h3 className="text-lg text-slate-900 dark:text-white mb-4 tracking-tight">{t("card.det")}</h3>
           <div className="overflow-x-auto">

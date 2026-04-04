@@ -188,6 +188,24 @@ async def getScanResult(scanId: UUID, user: User = Depends(getCurrentUser), db: 
       findings["probabilities"]["structuralUrl"] = await storageService.getSignedUrl(findings["probabilities"]["structuralPath"])
     if "circledPath" in findings["probabilities"]:
       findings["probabilities"]["circledUrl"] = await storageService.getSignedUrl(findings["probabilities"]["circledPath"])
+  from models.patientModel import Patient
+  from datetime import datetime, timezone
+  patientMeta = None
+  if scan.patient:
+    age = (datetime.now(timezone.utc).year - scan.patient.dateOfBirth.year) if scan.patient.dateOfBirth else 0
+    patientMeta = {
+      "age": age,
+      "gender": scan.patient.gender or "Unknown",
+      "smokingHistory": scan.patient.smokingHistory or False,
+      "smokingYears": scan.patient.smokingYears or 0,
+      "familyHistory": scan.patient.familyHistory or False,
+    }
+  objMeshUrl = None
+  if report and report.objMeshPath:
+    try:
+      objMeshUrl = await storageService.getSignedUrl(report.objMeshPath)
+    except Exception:
+      objMeshUrl = None
   return ScanResult(
     scanId=scan.id,
     status=scan.status,
@@ -200,7 +218,13 @@ async def getScanResult(scanId: UUID, user: User = Depends(getCurrentUser), db: 
     overallRiskScore=report.overallRiskScore if report else None,
     findings=findings,
     doctorAdvice=report.doctorAdvice if report else None,
-    nodules=nodules
+    patientMeta=patientMeta,
+    volumeDepth=scan.volumeDepth,
+    volumeHeight=scan.volumeHeight,
+    volumeWidth=scan.volumeWidth,
+    objMeshUrl=objMeshUrl,
+    nodulesJson3d=report.nodulesJson3d if report else None,
+    nodules=nodules,
   )
 @router.get("/{scanId}/gradcam/{noduleId}/{plane}")
 async def getGradCam(scanId: UUID, noduleId: UUID, plane: str, user: User = Depends(getCurrentUser), db: AsyncSession = Depends(getDb)):

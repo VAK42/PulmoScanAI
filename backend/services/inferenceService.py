@@ -12,6 +12,7 @@ efficientnetLabels = {0: "cancer", 1: "benign", 2: "infection", 3: "normal"}
 detectorInstance = None
 classifierInstance = None
 efficientnetInstance = None
+yoloInstance = None
 def buildDetector():
   backbone = resnet50(
     pretrained=False,
@@ -43,6 +44,10 @@ def buildDetector():
     network=retinanet,
     anchor_generator=anchor_generator,
     debug=False,
+  )
+  detector.set_regular_matcher(
+    fg_iou_thresh=0.3,
+    bg_iou_thresh=0.1,
   )
   detector.set_box_selector_parameters(
     score_thresh=0.05,
@@ -167,6 +172,20 @@ def loadEfficientNet():
     print(f"Error Loading EfficientNet Weights: {e}")
     efficientnetInstance = None
   return efficientnetInstance
+def loadYOLO():
+  global yoloInstance
+  yoloPath = getattr(settings, "yolo_model_path", "")
+  if not yoloPath:
+    print("YOLOv8: Model Path Not Set!")
+    return None
+  try:
+    from ultralytics import YOLO
+    yoloInstance = YOLO(yoloPath)
+    print(f"YOLOv8 Loaded OK: {yoloPath}")
+  except Exception as e:
+    print(f"Error Loading YOLOv8: {e}")
+    yoloInstance = None
+  return yoloInstance
 def iou3d(b1, b2):
   ix1 = max(b1[0], b2[0])
   iy1 = max(b1[1], b2[1])
@@ -214,7 +233,7 @@ def runDetection(volumeNumpy: np.ndarray) -> list:
       for oz in zs:
         patchIdx += 1
         if patchIdx % 10 == 0 or patchIdx == totalPatches:
-            print(f"... Processing Patch {patchIdx}/{totalPatches} ...", flush=True)
+          print(f"... Processing Patch {patchIdx}/{totalPatches} ...", flush=True)
         ex = min(ox + pX, xSize)
         ey = min(oy + pY, ySize)
         ez = min(oz + pZ, zSize)
@@ -228,10 +247,7 @@ def runDetection(volumeNumpy: np.ndarray) -> list:
         isCuda = torch.cuda.is_available()
         with torch.amp.autocast(device_type="cuda" if isCuda else "cpu", enabled=isCuda):
           try:
-            if hasattr(detectorInstance, "network"):
-              pred = detectorInstance([t[0]])
-            else:
-              pred = detectorInstance([t[0]])
+            pred = detectorInstance([t[0]])
             if isinstance(pred, dict):
               boxes = pred.get("box", pred.get("boxes", torch.zeros(0, 6)))
               scores = pred.get("labels_scores", pred.get("label_scores", pred.get("scores", torch.zeros(0))))
@@ -278,6 +294,62 @@ def runDetection(volumeNumpy: np.ndarray) -> list:
       detections.append({"bbox": b, "detectionScore": s})
   return detections, dims
 @torch.no_grad()
+def runYOLODetection(sliceRgb: np.ndarray) -> list:
+  global yoloInstance
+  if yoloInstance is None:
+    loadYOLO()
+  if yoloInstance is None:
+    return []
+  H, W = sliceRgb.shape[:2]
+  try:
+    rawResults = yoloInstance.predict(
+      source=sliceRgb,
+      conf=0.001,
+      iou=0.1,
+      imgsz=settings.yolo_imgsz,
+      verbose=False,
+    )
+    rawBoxes = rawResults[0].boxes
+    if rawBoxes is None or len(rawBoxes) == 0:
+      print(f"Input Shape: {sliceRgb.shape} | Dtype: {sliceRgb.dtype} | Min: {sliceRgb.min()} | Max: {sliceRgb.max()}")
+    else:
+      rawScores = sorted([float(b.conf[0]) for b in rawBoxes], reverse=True)
+      print(f"{len(rawBoxes)} Boxes | Top Scores: {rawScores[:10]}")
+      print(f"Applying User Conf Threshold: {settings.yolo_conf} — Will Keep {sum(1 for s in rawScores if s >= settings.yolo_conf)} Boxes")
+    results = yoloInstance.predict(
+      source=sliceRgb,
+      conf=settings.yolo_conf,
+      iou=settings.yolo_iou,
+      imgsz=settings.yolo_imgsz,
+      verbose=False,
+    )
+    boxes = results[0].boxes
+    if boxes is None or len(boxes) == 0:
+      return []
+    scale_x = W / settings.yolo_imgsz
+    scale_y = H / settings.yolo_imgsz
+    detections = []
+    for box in boxes:
+      x1, y1, x2, y2 = box.xyxy[0].cpu().numpy()
+      conf_score = float(box.conf[0])
+      x1 = int(x1 * scale_x)
+      y1 = int(y1 * scale_y)
+      x2 = int(x2 * scale_x)
+      y2 = int(y2 * scale_y)
+      detections.append({
+        "bbox2d": [x1, y1, x2, y2],
+        "cx": (x1 + x2) // 2,
+        "cy": (y1 + y2) // 2,
+        "width_px": x2 - x1,
+        "height_px": y2 - y1,
+        "detectionScore": round(conf_score, 4),
+      })
+    detections.sort(key=lambda d: d["detectionScore"], reverse=True)
+    return detections
+  except Exception as e:
+    print(f"YOLOv8 Error: {e}")
+    return []
+@torch.no_grad()
 def runClassifier(patchNumpy: np.ndarray) -> tuple:
   global classifierInstance
   if classifierInstance is None:
@@ -288,7 +360,7 @@ def runClassifier(patchNumpy: np.ndarray) -> tuple:
   with torch.amp.autocast(device_type="cuda" if isCuda else "cpu", enabled=isCuda):
     try:
       logit = classifierInstance(tensor)
-      probMalignant = F.softmax(logit, dim=1)[0, 1].item()
+      probMalignant = F.softmax(logit / 2.0, dim=1)[0, 1].item()
     except Exception:
       probMalignant = 0.5
   riskLabel = "malignant" if probMalignant >= settings.cls_score_threshold else "benign"

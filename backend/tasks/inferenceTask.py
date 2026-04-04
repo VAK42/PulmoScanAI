@@ -6,11 +6,11 @@ import httpx
 import torch
 import cv2
 import os
-from services import preprocessService, inferenceService, gradCamService, reportService, storageService
+from services import preprocessService, inferenceService, gradCamService, reportService, storageService, viewer3dService
+from sqlalchemy.orm import selectinload, joinedload
 from core.database import AsyncSessionLocal
 from datetime import datetime, timezone
 from models.patientModel import Patient
-from sqlalchemy.orm import selectinload
 from tasks.celeryApp import celeryApp
 from sqlalchemy import select, update
 from models.noduleModel import Nodule
@@ -50,6 +50,15 @@ async def inferScanAsync(scanId: str):
     scan.status = "processing"
     scan.processingStartedAt = datetime.now(timezone.utc)
     await db.commit()
+    patientRes = await db.execute(select(Patient).where(Patient.id == scan.patientId))
+    patient = patientRes.scalar_one_or_none()
+    patientMeta = {
+      "age": (datetime.now(timezone.utc).year - patient.dateOfBirth.year) if patient and patient.dateOfBirth else 0,
+      "gender": patient.gender if patient else "Unknown",
+      "smokingHistory": patient.smokingHistory if patient else False,
+      "smokingYears": patient.smokingYears if patient else 0,
+      "familyHistory": patient.familyHistory if patient else False,
+    }
     tmpDir = tempfile.mkdtemp()
     try:
       signedUrl = await storageService.getSignedUrl(scan.storagePath)
@@ -146,8 +155,7 @@ async def inferScanAsync(scanId: str):
           priorScan = priorResult.scalar_one_or_none()
           if priorScan and priorScan.processingFinishedAt and scan.processingStartedAt:
             monthsDelta = max((scan.processingStartedAt - priorScan.processingFinishedAt).days / 30.44, 0.1)
-            priorNodulesResult = await db.execute(select(Nodule).where(Nodule.scanId == priorScan.id))
-            priorNodules = priorNodulesResult.scalars().all()
+            priorNodules = (await db.execute(select(Nodule).where(Nodule.scanId == priorScan.id))).scalars().all()
             allCurrentNodules = (await db.execute(select(Nodule).where(Nodule.scanId == scanId))).scalars().all()
             for currentNodule in allCurrentNodules:
               if not priorNodules:
@@ -161,21 +169,11 @@ async def inferScanAsync(scanId: str):
                 currentNodule.growthRateMmPerMonth = (currentNodule.diameterMm - priorDiam) / monthsDelta
         await db.flush()
         findings = reportService.generateFindings(nodules)
-        patientRes = await db.execute(select(Patient).where(Patient.id == scan.patientId))
-        patient = patientRes.scalar_one_or_none()
-        patientMeta = {
-          "age": (datetime.now(timezone.utc).year - patient.dateOfBirth.year) if patient else 0,
-          "gender": patient.gender if patient else "Unknown",
-          "smokingHistory": patient.smokingHistory if patient else False,
-          "smokingYears": patient.smokingYears if patient else 0,
-          "familyHistory": patient.familyHistory if patient else False
-        }
         doctorAdvice = reportService.generateDoctorAdvice(nodules, patientMeta)
         overallRisk = max((n["riskScore"] for n in nodules), default=0.0)
         highestLabel = "malignant" if any(n["riskLabel"] == "malignant" for n in nodules) else "benign"
         lungRads = reportService.getLungRadsCategory(
-          max((n["diameterMm"] for n in nodules), default=0.0),
-          overallRisk
+          max((n["diameterMm"] for n in nodules), default=0.0), overallRisk
         ) if nodules else "1"
         reportRecord = Report(
           scanId=scanId,
@@ -184,7 +182,7 @@ async def inferScanAsync(scanId: str):
           highestRiskLabel=highestLabel if nodules else None,
           findingsJson=findings,
           doctorAdvice=doctorAdvice,
-          lungRadsCategory=lungRads
+          lungRadsCategory=lungRads,
         )
         db.add(reportRecord)
         await db.flush()
@@ -196,8 +194,28 @@ async def inferScanAsync(scanId: str):
           "overallRiskScore": overallRisk,
           "findings": findings,
           "doctorAdvice": doctorAdvice,
-          "patientMeta": patientMeta
+          "patientMeta": patientMeta,
         }
+        try:
+          nodulesForViewer = []
+          for det, nod in zip(detections, nodules):
+            bbox = det["bbox"]
+            cVox = [(bbox[0]+bbox[3])/2, (bbox[1]+bbox[4])/2, (bbox[2]+bbox[5])/2]
+            nodulesForViewer.append({
+              "center_vox": cVox,
+              "center_world": [round(float(preprocessService.voxelToWorld(np.array(cVox), origin, spacing)[i]), 1) for i in range(3)],
+              "diameter_mm": round(nod["diameterMm"], 2),
+              "det_score": round(det["detectionScore"], 4),
+              "risk_score": round(nod["riskScore"], 4),
+              "risk_label": nod["riskLabel"],
+            })
+          vertsXyz, faces, _ = viewer3dService.generateLungMesh(preprocessed, step_size=4)
+          objContent = viewer3dService.buildObjString(vertsXyz, faces)
+          objPath = await viewer3dService.saveObjMesh(objContent, scanId)
+          reportRecord.objMeshPath = objPath
+          reportRecord.nodulesJson3d = nodulesForViewer
+        except Exception as e3d:
+          print(f"3D Mesh Generation Failed (Non-Critical): {e3d}")
         watermarkedPath = await reportService.generatePdf(scanResultDict, watermark=True)
         cleanPath = await reportService.generatePdf(scanResultDict, watermark=False)
         reportRecord.pdfPathWatermarked = watermarkedPath
@@ -206,58 +224,145 @@ async def inferScanAsync(scanId: str):
         scan.processingFinishedAt = datetime.now(timezone.utc)
         await db.commit()
       elif targetPath.lower().endswith(".dcm"):
-        print(f"Executing 2D Single-Slice DICOM Diagnostic Pipeline For Scan: {scanId}")
+        print(f"Executing 2D Pipeline (YOLOv8 + EfficientNet) For Scan: {scanId}")
         ds = pydicom.dcmread(targetPath)
-        sliceData = ds.pixel_array.astype(np.float32)
-        clipped = np.clip(sliceData, -1000, 400)
-        normalized = (clipped - (-1000)) / (400 - (-1000))
-        sliceU8 = (np.clip(normalized, 0.0, 1.0) * 255).astype(np.uint8)
-        sliceResized = cv2.resize(sliceU8, (224, 224), interpolation=cv2.INTER_LINEAR)
-        sliceRgb = np.stack([sliceResized, sliceResized, sliceResized], axis=-1)
-        efficientnetResult = inferenceService.runEfficientNet(sliceRgb)
-        predIdx = list(inferenceService.efficientnetLabels.values()).index(efficientnetResult["label"])
-        device = next(inferenceService.efficientnetInstance.parameters()).device
-        mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
-        std = np.array([0.5, 0.5, 0.5], dtype=np.float32)
-        imgF = sliceRgb.astype(np.float32) / 255.0
-        imgNorm = (imgF - mean) / std
-        tensor = torch.from_numpy(imgNorm.transpose(2, 0, 1)).float().unsqueeze(0).to(device)
-        gradCam2d = gradCamService.generateGradCam(inferenceService.efficientnetInstance, tensor, targetClass=predIdx)
-        gradCamPath = runAsync(gradCamService.saveGradCam2D(gradCam2d, sliceRgb, scanId))
-        originalPath = runAsync(gradCamService.saveOriginalSlice2D(sliceRgb, scanId))
-        structuralPath = runAsync(gradCamService.saveStructuralHighlight2D(sliceRgb, scanId))
-        circledPath, circleCount = runAsync(gradCamService.saveCircledNodules2D(gradCam2d, sliceRgb, scanId, threshold=settings.cls_score_threshold))
-        doctorAdvice = "Analysis Generated Via Comprehensive 2D EfficientNet Screening - Routine Follow-up Recommended!"
-        if efficientnetResult["probabilities"]["cancer"] > settings.cls_score_threshold:
-          doctorAdvice = "High Risk Detected Via 2D Classifier - Immediate Referral To A Pulmonologist Is Strongly Recommended!"
+        rawPixel = ds.pixel_array.astype(np.float32)
+        slope = float(getattr(ds, "RescaleSlope", 1))
+        intercept = float(getattr(ds, "RescaleIntercept", 0))
+        huArray = rawPixel * slope + intercept
+        huMin, huMax = -1200, 600
+        sliceU8 = ((np.clip(huArray, huMin, huMax) - huMin) / (huMax - huMin) * 255).astype(np.uint8)
+        slice512 = cv2.resize(sliceU8, (512, 512))
+        sliceRgb512 = np.stack([slice512, slice512, slice512], axis=-1)
+        pixelSpacing = 1.0
+        if hasattr(ds, "PixelSpacing"):
+          try:
+            pixelSpacing = float(ds.PixelSpacing[0])
+          except Exception:
+            pass
+        origH, origW = rawPixel.shape[:2]
+        scaleToOrig = origW / 512
+        yoloDetections = inferenceService.runYOLODetection(sliceRgb512)
+        print(f"YOLOv8: {len(yoloDetections)} Nodule(s) Detected")
+        nodules = []
+        noduleRecords = []
+        for det in yoloDetections:
+          x1, y1, x2, y2 = det["bbox2d"]
+          cx, cy = det["cx"], det["cy"]
+          pad = 10
+          H, W = sliceRgb512.shape[:2]
+          px1 = max(0, x1 - pad)
+          py1 = max(0, y1 - pad)
+          px2 = min(W, x2 + pad)
+          py2 = min(H, y2 + pad)
+          patch = sliceRgb512[py1:py2, px1:px2]
+          if patch.size == 0:
+            patch = sliceRgb512
+          patch224 = cv2.resize(patch, (224, 224))
+          efficientnetResult = inferenceService.runEfficientNet(patch224)
+          diameterMm = ((x2 - x1) * scaleToOrig) * pixelSpacing
+          predIdx = list(inferenceService.efficientnetLabels.values()).index(efficientnetResult["label"])
+          device = next(inferenceService.efficientnetInstance.parameters()).device
+          mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
+          imgNorm = (patch224.astype(np.float32) / 255.0 - mean) / mean
+          tensor = torch.from_numpy(imgNorm.transpose(2, 0, 1)).float().unsqueeze(0).to(device)
+          gradCam2d = gradCamService.generateGradCam(inferenceService.efficientnetInstance, tensor, targetClass=predIdx)
+          noduleIdx = len(noduleRecords)
+          gradCamPath = runAsync(gradCamService.saveGradCam2D(gradCam2d, patch224, scanId, suffix=f"_n{noduleIdx}"))
+          originalPath = runAsync(gradCamService.saveOriginalSlice2D(patch224, scanId, suffix=f"_n{noduleIdx}"))
+          riskLabel = "malignant" if efficientnetResult["label"] == "cancer" else "benign"
+          noduleRecord = Nodule(
+            scanId=scanId,
+            bboxX1=x1, bboxY1=y1, bboxZ1=0,
+            bboxX2=x2, bboxY2=y2, bboxZ2=0,
+            centerXMm=float(cx * scaleToOrig * pixelSpacing),
+            centerYMm=float(cy * scaleToOrig * pixelSpacing),
+            centerZMm=0.0,
+            diameterMm=float(diameterMm),
+            detectionScore=det["detectionScore"],
+            riskScore=efficientnetResult["probabilities"]["cancer"],
+            riskLabel=riskLabel,
+            efficientnetLabel=efficientnetResult["label"],
+            efficientnetCancer=efficientnetResult["probabilities"]["cancer"],
+            efficientnetBenign=efficientnetResult["probabilities"]["benign"],
+            efficientnetInfection=efficientnetResult["probabilities"]["infection"],
+            efficientnetNormal=efficientnetResult["probabilities"]["normal"],
+          )
+          db.add(noduleRecord)
+          noduleRecords.append(noduleRecord)
+          nodules.append({
+            "riskScore": efficientnetResult["probabilities"]["cancer"],
+            "riskLabel": riskLabel,
+            "diameterMm": float(diameterMm),
+            "detectionScore": det["detectionScore"],
+            "efficientnetLabel": efficientnetResult["label"],
+            "efficientnetCancer": efficientnetResult["probabilities"]["cancer"],
+            "bbox2d": det["bbox2d"],
+            "gradCamPath": gradCamPath,
+            "originalPath": originalPath,
+          })
+        if not nodules:
+          overallRisk = 0.0
+          highestLabel = "normal"
+          findingsJson = {"is2D": False, "noduleCount": 0, "nodules": []}
+          doctorAdvice = reportService.generateDoctorAdvice([], patientMeta)
+        else:
+          mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
+          device = next(inferenceService.efficientnetInstance.parameters()).device
+          imgNormFull = (sliceRgb512.astype(np.float32) / 255.0 - mean) / mean
+          tensorFull = torch.from_numpy(imgNormFull.transpose(2, 0, 1)).float().unsqueeze(0).to(device)
+          gradCamFull = gradCamService.generateGradCam(inferenceService.efficientnetInstance, tensorFull)
+          gradCamPathFull = runAsync(gradCamService.saveGradCam2D(gradCamFull, sliceRgb512, scanId))
+          originalPathFull = runAsync(gradCamService.saveOriginalSlice2D(sliceRgb512, scanId))
+          structuralPath = runAsync(gradCamService.saveStructuralHighlight2D(sliceRgb512, scanId))
+          circledPath, circleCount = runAsync(
+            gradCamService.saveCircledNodules2D(gradCamFull, sliceRgb512, scanId, threshold=settings.cls_score_threshold)
+          )
+          overallRisk = max((n["riskScore"] for n in nodules), default=0.0)
+          highestLabel = "malignant" if any(n["riskLabel"] == "malignant" for n in nodules) else "benign"
+          topNoduleProbs = {
+            "cancer": nodules[0]["efficientnetCancer"],
+            "benign": 1.0 - nodules[0]["efficientnetCancer"], 
+            "infection": 0.0,
+            "normal": 0.0
+          }
+          doctorAdvice = reportService.generateDoctorAdvice(nodules, patientMeta)
+          findingsJson = {
+            "is2D": True,
+            "yoloDetected": len(nodules),
+            "nodules": nodules,
+            "gradCamPath": gradCamPathFull,
+            "probabilities": {
+              "gradCamPath": gradCamPathFull,
+              "gradCamUrl": gradCamPathFull,
+              "originalPath": originalPathFull,
+              "originalUrl": originalPathFull,
+              "structuralPath": structuralPath,
+              "structuralUrl": structuralPath,
+              "circledPath": circledPath,
+              "circledUrl": circledPath,
+              **topNoduleProbs
+            },
+          }
         reportRecord = Report(
           scanId=scanId,
-          overallRiskScore=efficientnetResult["probabilities"]["cancer"],
-          noduleCount=circleCount,
-          highestRiskLabel=efficientnetResult["label"],
-          findingsJson={"is2D": True, "probabilities": {**efficientnetResult["probabilities"], "gradCamPath": gradCamPath, "originalPath": originalPath, "structuralPath": structuralPath, "circledPath": circledPath}, "gradCamPath": gradCamPath},
-          doctorAdvice=doctorAdvice
+          overallRiskScore=overallRisk,
+          noduleCount=len(nodules),
+          highestRiskLabel=highestLabel.lower(),
+          findingsJson=findingsJson,
+          doctorAdvice=doctorAdvice,
         )
         db.add(reportRecord)
         await db.flush()
-        patientRes = await db.execute(select(Patient).where(Patient.id == scan.patientId))
-        patient = patientRes.scalar_one_or_none()
-        patientMeta = {
-          "age": (datetime.now(timezone.utc).year - patient.dateOfBirth.year) if patient else 0,
-          "gender": patient.gender if patient else "Unknown",
-          "smokingHistory": patient.smokingHistory if patient else False,
-          "smokingYears": patient.smokingYears if patient else 0,
-          "familyHistory": patient.familyHistory if patient else False
-        }
         scanResultDict = {
           "scanId": scanId,
           "patientName": patient.fullName if patient else "N/A",
-          "noduleCount": circleCount,
-          "highestRiskLabel": efficientnetResult["label"],
-          "overallRiskScore": efficientnetResult["probabilities"]["cancer"],
-          "findings": {"is2D": True, "probabilities": {**efficientnetResult["probabilities"], "gradCamPath": gradCamPath, "originalPath": originalPath, "structuralPath": structuralPath, "circledPath": circledPath}, "gradCamPath": gradCamPath},
+          "noduleCount": len(nodules),
+          "highestRiskLabel": highestLabel.lower(),
+          "overallRiskScore": overallRisk,
+          "findings": findingsJson,
           "doctorAdvice": doctorAdvice,
-          "patientMeta": patientMeta
+          "patientMeta": patientMeta,
         }
         watermarkedPath = await reportService.generatePdf(scanResultDict, watermark=True)
         cleanPath = await reportService.generatePdf(scanResultDict, watermark=False)

@@ -102,10 +102,10 @@ async def saveGradCamSlices(gradCamVolume: np.ndarray, plane: str, scanId: str, 
   os.remove(localPath)
   os.rmdir(tmpDir)
   return storagePath
-async def saveOriginalSlice2D(originalSliceRgb: np.ndarray, scanId: str) -> str:
+async def saveOriginalSlice2D(originalSliceRgb: np.ndarray, scanId: str, suffix: str = "") -> str:
   import cv2
   tmpDir = tempfile.mkdtemp()
-  filename = f"original2d{scanId}.png"
+  filename = f"original2d{scanId}{suffix}.png"
   localPath = os.path.join(tmpDir, filename)
   cv2.imwrite(localPath, cv2.cvtColor(originalSliceRgb, cv2.COLOR_RGB2BGR))
   storagePath = f"gradcam/{scanId}/2d/original/{filename}"
@@ -155,17 +155,19 @@ async def saveCircledNodules2D(gradCamMap: np.ndarray, originalSliceRgb: np.ndar
   os.remove(localPath)
   os.rmdir(tmpDir)
   return storagePath, circle_count
-async def saveGradCam2D(gradCamMap: np.ndarray, originalSliceRgb: np.ndarray, scanId: str) -> str:
+async def saveGradCam2D(gradCamMap: np.ndarray, originalSliceRgb: np.ndarray, scanId: str, suffix: str = "") -> str:
   import matplotlib
   matplotlib.use("Agg")
   import matplotlib.cm as cm
   import cv2
+  origH, origW = originalSliceRgb.shape[:2]
   heatmap = cm.jet(gradCamMap)[:, :, :3]
+  heatmap = cv2.resize(heatmap.astype(np.float32), (origW, origH))
   origF = originalSliceRgb.astype(np.float32) / 255.0
-  combined = cv2.addWeighted(origF, 0.4, heatmap.astype(np.float32), 0.6, 0)
+  combined = cv2.addWeighted(origF, 0.4, heatmap, 0.6, 0)
   rgbImage = (combined * 255).astype(np.uint8)
   tmpDir = tempfile.mkdtemp()
-  filename = f"gradcam2d{scanId}.png"
+  filename = f"gradcam2d{scanId}{suffix}.png"
   localPath = os.path.join(tmpDir, filename)
   cv2.imwrite(localPath, cv2.cvtColor(rgbImage, cv2.COLOR_RGB2BGR))
   storagePath = f"gradcam/{scanId}/2d/{filename}"

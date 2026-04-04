@@ -8,6 +8,7 @@ from reportlab.lib.pagesizes import A4
 from services import storageService
 from reportlab.pdfgen import canvas
 from reportlab.lib.units import mm
+from core.config import settings
 def generateFindings(nodules: list) -> list:
   findings = []
   for i, nodule in enumerate(nodules):
@@ -31,6 +32,54 @@ def generateFindings(nodules: list) -> list:
     findings.append(finding)
   return findings
 def generateDoctorAdvice(nodules: list, patientMeta: dict | None = None) -> str:
+  if settings.groq_api_key:
+    try:
+      return _generateDoctorAdviceGroq(nodules, patientMeta)
+    except Exception as e:
+      print(f"Groq Fallback To Rule-Based: {e}")
+  return _generateDoctorAdviceRuleBased(nodules, patientMeta)
+def _generateDoctorAdviceGroq(nodules: list, patientMeta: dict | None = None) -> str:
+  from groq import Groq
+  client = Groq(api_key=settings.groq_api_key)
+  if not nodules:
+    noduleSummary = "No Pulmonary Nodules Were Detected In This Scan!"
+  else:
+    lines = []
+    for i, n in enumerate(nodules):
+      line = (
+        f"Nodule {i+1}: Diameter={n.get('diameterMm', 0):.1f}mm -> "
+        f"3D Risk Score={n.get('riskScore', 0)*100:.1f}% ({n.get('riskLabel', 'benign')})"
+      )
+      if n.get("efficientnetLabel"):
+        line += (
+          f", 2D EfficientNet Label={n['efficientnetLabel']}"
+          f" (Cancer Probability={n.get('efficientnetCancer', 0)*100:.1f}%)"
+        )
+      lines.append(line)
+    noduleSummary = "\n".join(lines)
+  age = patientMeta.get("age", 0) if patientMeta else 0
+  gender = patientMeta.get("gender", "Unknown") if patientMeta else "Unknown"
+  smoking = patientMeta.get("smokingHistory", False) if patientMeta else False
+  smokingYears = patientMeta.get("smokingYears", 0) if patientMeta else 0
+  family = patientMeta.get("familyHistory", False) if patientMeta else False
+  prompt = (
+    f"You Are A Senior Pulmonologist Reviewing An AI-Assisted CT Lung Scan Report\n"
+    f"Patient: Age {age}, Gender {gender}\n"
+    f"Smoking History: {'Yes (' + str(smokingYears) + ' Years)' if smoking else 'No'}\n"
+    f"Family History Of Lung Cancer: {'Yes' if family else 'No'}\n\n"
+    f"AI Detection Results:\n{noduleSummary}\n\n"
+    f"Write A Concise Clinical Recommendation (3-5 Sentences In English & Vietnamese Each One) For This Patient\n"
+    f"Include: Risk Level Assessment, Immediate Next Steps, Follow-up Timeline, And Any Urgent Referrals Needed\n"
+    f"Do Not Use Markdown Formatting. Be Direct & Professional!"
+  )
+  response = client.chat.completions.create(
+    model=settings.groq_model,
+    messages=[{"role": "user", "content": prompt}],
+    max_tokens=300,
+    temperature=0.3,
+  )
+  return response.choices[0].message.content.strip()
+def _generateDoctorAdviceRuleBased(nodules: list, patientMeta: dict | None = None) -> str:
   if not nodules:
     return "No Nodules Detected! Routine Follow-up Recommended In 12 Months!"
   maxRisk = max(n.get("riskScore", 0) for n in nodules)
@@ -47,9 +96,9 @@ def generateDoctorAdvice(nodules: list, patientMeta: dict | None = None) -> str:
   if familyHistory:
     riskModifier += " Family History Of Lung Cancer Is Present!"
   if dualHighRisk:
-    riskModifier += f" Both 3D Risk Model ({maxRisk * 100:.1f}%) And 2D Slice Classifier ({efficientnetCancerMax * 100:.1f}%) Indicate Elevated Cancer Probability!"
+    riskModifier += f" Both 3D Risk Model ({maxRisk * 100:.1f}%) & 2D Slice Classifier ({efficientnetCancerMax * 100:.1f}%) Indicate Elevated Cancer Probability!"
   if maxRisk > 0.7 or dualHighRisk:
-    advice = f"High Risk Detected -> Immediate Referral To A Pulmonologist Is Strongly Recommended. Consider Pet-CT Scan For Further Evaluation!{riskModifier}"
+    advice = f"High Risk Detected -> Immediate Referral To A Pulmonologist Is Strongly Recommended -> Consider Pet-CT Scan For Further Evaluation!{riskModifier}"
   elif maxRisk >= 0.4:
     advice = f"Moderate Risk -> Follow-up CT Scan Recommended In 3 Months To Monitor Nodule Progression!{riskModifier}"
   else:

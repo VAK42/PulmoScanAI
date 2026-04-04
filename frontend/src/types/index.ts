@@ -61,6 +61,14 @@ export interface NoduleResult {
   gradCamVolumeUrl: string | null;
   isotropicSpacing: number;
 }
+export interface Nodule3D {
+  center_vox: [number, number, number];
+  center_world: [number, number, number];
+  diameter_mm: number;
+  det_score: number;
+  risk_score: number;
+  risk_label: string;
+}
 export interface ScanResult {
   scanId: string;
   status: string;
@@ -76,6 +84,8 @@ export interface ScanResult {
   volumeDepth: number | null;
   volumeHeight: number | null;
   volumeWidth: number | null;
+  objMeshUrl: string | null;
+  nodulesJson3d: Nodule3D[] | null;
   patientMeta?: {
     age: number;
     gender: string;

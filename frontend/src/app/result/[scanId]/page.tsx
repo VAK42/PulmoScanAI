@@ -15,7 +15,7 @@ const eftColors: Record<string, string> = {
   infection: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200 dark:border-blue-800",
   normal: "bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400 border-teal-200 dark:border-teal-800",
 };
-function EfficientNet2DPanel({ probs, label, scanId, t }: { probs: Record<string, any>; label: string | null; scanId: string; t: (k: string) => string }) {
+function EfficientNet2DPanel({ probs, label, t }: { probs: Record<string, any>; label: string | null; scanId: string; t: (k: string) => string }) {
   if (!label) return null;
   const [viewMode, setViewMode] = useState<"heatmap" | "original" | "structural" | "circled">("heatmap");
   const bars = [
@@ -91,7 +91,7 @@ export default function ResultPage() {
       const a = document.createElement("a");
       a.href = url;
       const dateStr = new Date(result.createdAt).toISOString().split("T")[0];
-      a.download = `Result.${result.patientName || "Unknown"}.${dateStr}.pdf`;
+      a.download = `${result.patientName || "Unknown"}.${dateStr}.pdf`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);

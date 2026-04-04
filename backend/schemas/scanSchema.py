@@ -56,6 +56,11 @@ class ScanResult(BaseModel):
   findings: Optional[Any] = None
   doctorAdvice: Optional[str] = None
   patientMeta: Optional[dict] = None
+  volumeDepth: Optional[int] = None
+  volumeHeight: Optional[int] = None
+  volumeWidth: Optional[int] = None
+  objMeshUrl: Optional[str] = None
+  nodulesJson3d: Optional[List[Any]] = None
   nodules: list[NoduleResult] = []
 class ScanSummary(BaseModel):
   scanId: UUID

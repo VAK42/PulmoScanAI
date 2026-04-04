@@ -16,5 +16,7 @@ class Report(Base):
   lungRadsCategory = Column(String(10), nullable=True)
   pdfPathWatermarked = Column(String(500), nullable=True)
   pdfPathClean = Column(String(500), nullable=True)
+  objMeshPath = Column(String(500), nullable=True)
+  nodulesJson3d = Column(JSONB, nullable=True)
   createdAt = Column(DateTime(timezone=True), server_default=func.now())
   scan = relationship("Scan", back_populates="report")

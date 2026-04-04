@@ -16,7 +16,13 @@ def loadVolume(filePath: str) -> tuple:
     spacingZ = float(slices[0].SliceThickness) if hasattr(slices[0], "SliceThickness") else 1.0
     spacing = np.array([spacingX, spacingY, spacingZ], dtype=np.float64)
     origin = np.array(slices[0].ImagePositionPatient, dtype=np.float64) if hasattr(slices[0], "ImagePositionPatient") else np.array([0, 0, 0], dtype=np.float64)
-    volumeNumpy = np.stack([s.pixel_array.astype(np.float32) for s in slices], axis=0)
+    volumeData = []
+    for s in slices:
+      slope = float(getattr(s, "RescaleSlope", 1))
+      intercept = float(getattr(s, "RescaleIntercept", 0))
+      hu_slice = s.pixel_array.astype(np.float32) * slope + intercept
+      volumeData.append(hu_slice)
+    volumeNumpy = np.stack(volumeData, axis=0)
     return volumeNumpy, spacing, origin
   raise ValueError("No Valid DICOM Files Found In Study Directory!")
 def preprocessVolume(volumeNumpy: np.ndarray, originalSpacing: np.ndarray) -> np.ndarray:

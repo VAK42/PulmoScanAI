@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS "reports" (
   "lungRadsCategory" VARCHAR(10),
   "pdfPathWatermarked" VARCHAR(500),
   "pdfPathClean" VARCHAR(500),
+  "objMeshPath" VARCHAR(500),
+  "nodulesJson3d" JSONB,
   "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY ("scanId") REFERENCES "scans" ("id") ON DELETE CASCADE
 );
