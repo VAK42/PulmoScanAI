@@ -1,5 +1,8 @@
 python-jose[cryptography]
+google-api-python-client
 opencv-python-headless
+google-auth-oauthlib
+google-auth-httplib2
 sqlalchemy[asyncio]
 pydantic-settings
 uvicorn[standard]
@@ -9,7 +12,6 @@ albumentations
 celery[redis]
 scikit-image
 ultralytics
-aiosmtplib
 matplotlib
 reportlab
 SimpleITK

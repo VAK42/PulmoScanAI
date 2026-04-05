@@ -8,18 +8,19 @@ class Settings(BaseSettings):
   det_score_threshold: float
   cls_score_threshold: float
   supabase_service_key: str
+  gmail_sender_email: str
   payos_checksum_key: str
   det_pre_nms_top_k: int
   det_patch_size_x: int
   det_patch_size_y: int
   det_patch_size_z: int
+  gmail_token_json: str
   yolo_model_path: str
   payos_client_id: str
   det_model_path: str
   cls_model_path: str
   eft_model_path: str
   jwt_secret_key: str
-  smtp_password: str
   jwt_algorithm: str
   payos_api_key: str
   det_nms_thr: float
@@ -33,10 +34,7 @@ class Settings(BaseSettings):
   groq_model: str
   yolo_imgsz: int
   yolo_iou: float
-  smtp_user: str
   redis_url: str
-  smtp_host: str
-  smtp_port: int
   class Config:
     env_file = ".env"
     env_file_encoding = "utf-8"
