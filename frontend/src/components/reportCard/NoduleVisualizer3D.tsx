@@ -27,7 +27,7 @@ function NoduleSphere({ nodule, onClick }: { nodule: NoduleResult; onClick: () =
     </mesh>
   );
 }
-function Nodule3DSphere({ nodule, index, offset }: { nodule: Nodule3D; index: number; offset: THREE.Vector3 }) {
+function Nodule3DSphere({ nodule, index, offset, onClick }: { nodule: Nodule3D; index: number; offset: THREE.Vector3; onClick: () => void }) {
   const color = useMemo(() => {
     if (nodule.risk_score >= 0.7) return "#ef4444";
     if (nodule.risk_score >= 0.4) return "#f59e0b";
@@ -40,7 +40,7 @@ function Nodule3DSphere({ nodule, index, offset }: { nodule: Nodule3D; index: nu
     nodule.center_vox[2] - offset.z,
   ];
   return (
-    <mesh position={pos} onPointerOver={() => (document.body.style.cursor = "pointer")} onPointerOut={() => (document.body.style.cursor = "auto")}>
+    <mesh position={pos} onClick={onClick} onPointerOver={() => (document.body.style.cursor = "pointer")} onPointerOut={() => (document.body.style.cursor = "auto")}>
       <sphereGeometry args={[radius, 16, 12]} />
       <meshPhongMaterial color={color} transparent opacity={0.9} />
       <Suspense fallback={null}>
@@ -107,7 +107,7 @@ function Scene3D({ result, onNoduleClick }: NoduleVisualizer3DProps) {
         <Suspense fallback={null}>
           <LungMesh url={objUrl} onCenter={(c, s) => { setMeshCenter(c); setMeshSize(s); }} />
           {nodules3d.map((n, i) => (
-            <Nodule3DSphere key={i} nodule={n} index={i} offset={meshCenter} />
+            <Nodule3DSphere key={i} nodule={n} index={i} offset={meshCenter} onClick={() => onNoduleClick(result.nodules[i])} />
           ))}
         </Suspense>
       )}
