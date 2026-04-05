@@ -68,7 +68,7 @@ def _generateDoctorAdviceGroq(nodules: list, patientMeta: dict | None = None) ->
     f"Smoking History: {'Yes (' + str(smokingYears) + ' Years)' if smoking else 'No'}\n"
     f"Family History Of Lung Cancer: {'Yes' if family else 'No'}\n\n"
     f"AI Detection Results:\n{noduleSummary}\n\n"
-    f"Write A Concise Clinical Recommendation (3-5 Sentences In English & Vietnamese Each One) For This Patient\n"
+    f"Write A Concise Clinical Recommendation (3-5 Sentences In English) For This Patient\n"
     f"Include: Risk Level Assessment, Immediate Next Steps, Follow-up Timeline, And Any Urgent Referrals Needed\n"
     f"Do Not Use Markdown Formatting. Be Direct & Professional!"
   )
