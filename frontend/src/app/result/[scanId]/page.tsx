@@ -6,7 +6,6 @@ import { useParams } from "next/navigation";
 import { getScanResult, downloadReportPdf } from "@/services/scanService";
 import { useScanPolling } from "@/hooks/useScanPolling";
 import { useI18nStore } from "@/store/i18nStore";
-import { ScanResult } from "@/types";
 import ReportCard from "@/components/reportCard/ReportCard";
 const eftColors: Record<string, string> = {
   cancer: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-800",
@@ -15,7 +14,7 @@ const eftColors: Record<string, string> = {
   infection: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200 dark:border-blue-800",
   normal: "bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400 border-teal-200 dark:border-teal-800",
 };
-function EfficientNet2DPanel({ probs, label, t }: { probs: Record<string, any>; label: string | null; scanId: string; t: (k: string) => string }) {
+function EfficientNet2DPanel({ probs, label, scanId, t }: { probs: Record<string, any>; label: string | null; scanId: string; t: (k: string) => string }) {
   if (!label) return null;
   const [viewMode, setViewMode] = useState<"heatmap" | "original" | "structural" | "circled">("heatmap");
   const bars = [
@@ -73,9 +72,10 @@ export default function ResultPage() {
   const scanId = params.scanId as string;
   const { currentStatus, errorMessage } = useScanPolling(scanId);
   const { t } = useI18nStore();
-  const [result, setResult] = useState<ScanResult | null>(null);
+  const [result, setResult] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [activeSliceIdx, setActiveSliceIdx] = useState(0);
   useEffect(() => {
     if (currentStatus?.toLowerCase() === "done" && scanId) {
       setLoading(true);
@@ -178,14 +178,27 @@ export default function ResultPage() {
               </button>
             </div>
             <ReportCard result={result} />
-            {result.findings && result.findings.is2D && result.findings.probabilities && (
+            {result.findings && result.findings.is2D && (
               <div className="space-y-10 pt-6 animate-fade-in">
                 <div className="border-l-4 border-teal-500 pl-6">
                   <h2 className="text-2xl text-slate-900 dark:text-white font-light italic">{t("res.2d.viz")}</h2>
                   <p className="text-slate-500 dark:text-slate-400 text-sm font-light">{t("res.eft.2dDesc")}</p>
                 </div>
+                {result.findings.isZip && result.findings.topSlices && (
+                  <div className="flex flex-wrap gap-2 justify-center">
+                    {result.findings.topSlices.map((s: any, idx: number) => (
+                      <button key={idx} onClick={() => setActiveSliceIdx(idx)} className={`px-5 py-2 rounded border text-xs tracking-wider transition-all cursor-pointer ${activeSliceIdx === idx ? "bg-teal-50 dark:bg-teal-900/20 text-teal-600 dark:text-teal-400 border-teal-500/30 font-medium scale-105 shadow-sm" : "border-slate-200 dark:border-slate-800 text-slate-500 bg-white/5 hover:border-teal-500/50"}`}>
+                        {t("res.slice")} #{s.sliceIdx + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="max-w-2xl mx-auto">
-                  <EfficientNet2DPanel probs={result.findings.probabilities} label={result.highestRiskLabel} scanId={scanId} t={t} />
+                  <EfficientNet2DPanel 
+                    probs={result.findings.isZip ? result.findings.topSlices[activeSliceIdx].probabilities : result.findings.probabilities} 
+                    label={result.findings.isZip ? (result.findings.topSlices[activeSliceIdx].nodules[0]?.riskLabel) : result.highestRiskLabel} 
+                    scanId={scanId} t={t} 
+                  />
                 </div>
               </div>
             )}

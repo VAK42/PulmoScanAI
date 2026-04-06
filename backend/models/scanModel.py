@@ -13,6 +13,7 @@ class Scan(Base):
   fileFormat = Column(String(20))
   storagePath = Column(String(500))
   status = Column(String(20), default="pending")
+  diagnosticType = Column(String(10), default="3d")
   linkedScanId = Column(UUID(as_uuid=True), ForeignKey("scans.id"), nullable=True)
   errorMessage = Column(Text, nullable=True)
   processingStartedAt = Column(DateTime(timezone=True), nullable=True)

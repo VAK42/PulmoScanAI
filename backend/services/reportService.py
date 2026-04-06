@@ -176,13 +176,16 @@ async def generatePdf(scanResult: dict, watermark: bool = False) -> str:
   findingsData = scanResult.get("findings", [])
   findings = []
   if isinstance(findingsData, dict) and findingsData.get("is2D"):
-    probs = findingsData.get("probabilities", {})
-    findings = [
-      f"Cancer Probability: {probs.get('cancer', 0) * 100:.1f}%",
-      f"Benign Probability: {probs.get('benign', 0) * 100:.1f}%",
-      f"Infection Probability: {probs.get('infection', 0) * 100:.1f}%",
-      f"Normal Probability: {probs.get('normal', 0) * 100:.1f}%"
-    ]
+    if findingsData.get("isZip") and findingsData.get("topSlices"):
+      findings = []
+      for s in findingsData["topSlices"]:
+        p = s.get("probabilities", {})
+        findings.append(f"Top Slice #{s['sliceIdx']+1}:")
+        findings.append(f"  Cancer: {p.get('cancer',0)*100:.1f}%, Benign: {p.get('benign',0)*100:.1f}%, Infection: {p.get('infection',0)*100:.1f}%, Normal: {p.get('normal',0)*100:.1f}%")
+        findings.append(f"  Detected Nodules: {len(s.get('nodules',[]))}")
+    else:
+      p = findingsData.get("probabilities", {})
+      findings = [f"Cancer: {p.get('cancer',0)*100:.1f}%, Benign: {p.get('benign',0)*100:.1f}%, Infection: {p.get('infection',0)*100:.1f}%, Normal: {p.get('normal',0)*100:.1f}%"]
   else:
     findings = findingsData
   for finding in findings:

@@ -21,7 +21,11 @@ export default function UploadZone({ onFileSelect, scanType }: UploadZoneProps) 
       "application/zip": [".zip"],
       "application/x-zip-compressed": [".zip"]
     } : {
-      "application/dicom": [".dcm"]
+      "application/dicom": [".dcm"],
+      "application/x-mhd": [".mhd"],
+      "application/zip": [".zip"],
+      "image/png": [".png"],
+      "image/jpeg": [".jpg", ".jpeg"]
     },
     maxSize: 50 * 1024 * 1024,
     multiple: false
@@ -58,7 +62,7 @@ export default function UploadZone({ onFileSelect, scanType }: UploadZoneProps) 
               <span className="text-teal-600 dark:text-teal-400 font-medium hover:underline transition-all duration-300">{t("up.zone.browse")}</span>
             </p>
             <div className="flex flex-wrap gap-2 justify-center mt-4">
-              {(scanType === "3d" ? [".zip"] : [".dcm"]).map((ext) => (
+              {(scanType === "3d" ? [".zip"] : [".dcm", ".mhd", ".zip", ".png", ".jpg"]).map((ext) => (
                 <span key={ext} className="px-2 py-1 rounded bg-white dark:bg-slate-800 text-xs text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shadow-sm">
                   {ext}
                 </span>

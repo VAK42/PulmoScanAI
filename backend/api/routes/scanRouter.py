@@ -61,6 +61,7 @@ async def getScanHistory(page: int = 1, limit: int = 20, search: str = "", sortB
 async def uploadScan(
   file: UploadFile = File(...),
   patientId: UUID = Form(...),
+  diagnosticType: str = Form("3d"),
   linkedScanId: Optional[UUID] = Form(None),
   user: User = Depends(getCurrentUser),
   db: AsyncSession = Depends(getDb)
@@ -71,15 +72,16 @@ async def uploadScan(
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient Not Found!")
   filename = file.filename or "unknown"
   ext = os.path.splitext(filename)[1].lower()
-  if ext not in [".zip", ".dcm"]:
-    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported File Format! Only .zip/.dcm Files Are Allowed!")
+  allowed = [".zip", ".dcm", ".png", ".jpg", ".jpeg", ".mhd"]
+  if ext not in allowed:
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported Format! Allowed: {', '.join(allowed)}")
   plan = user.plan
   if not plan:
     defaultPlanResult = await db.execute(select(Plan).where(Plan.isDefault == True))
     plan = defaultPlanResult.scalars().first()
   features = plan.features if plan else []
-  if ext == ".dcm" and "2dAnalysis" not in (features or []):
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="2D Scans (.dcm) Are Exclusive To Advanced Plans!")
+  if ext in [".dcm", ".png", ".jpg", ".jpeg", ".mhd"] and "2dAnalysis" not in (features or []):
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="2D Diagnostic Is Exclusive To Advanced Plans!")
   today = date.today()
   if user.lastScanResetDate != today:
     user.scansUsedToday = 0
@@ -108,7 +110,7 @@ async def uploadScan(
         os.rmdir(tmpDir)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File Size Exceeds 50MB Limit!")
       f.write(chunk)
-  fileFormat = "zip" if ext == ".zip" else "dcm"
+  fileFormat = "zip" if ext == ".zip" else ext.replace(".", "")
   uniqueId = str(uuid_pkg.uuid4())
   storagePath = f"scans/{user.id}/{uniqueId}{filename}"
   await storageService.uploadFile(localPath, storagePath)
@@ -119,6 +121,7 @@ async def uploadScan(
     patientId=patientId,
     originalFilename=filename,
     fileFormat=fileFormat,
+    diagnosticType=diagnosticType,
     storagePath=storagePath,
     linkedScanId=linkedScanId
   )
@@ -178,16 +181,28 @@ async def getScanResult(scanId: UUID, user: User = Depends(getCurrentUser), db: 
     for n in nodulesList
   ]
   findings = report.findingsJson if report else {}
-  if findings and "gradCamPath" in findings:
+  if isinstance(findings, dict) and "gradCamPath" in findings:
     if "probabilities" not in findings:
       findings["probabilities"] = {}
     findings["probabilities"]["gradCamUrl"] = await storageService.getSignedUrl(findings["gradCamPath"])
-    if "originalPath" in findings["probabilities"]:
-      findings["probabilities"]["originalUrl"] = await storageService.getSignedUrl(findings["probabilities"]["originalPath"])
-    if "structuralPath" in findings["probabilities"]:
-      findings["probabilities"]["structuralUrl"] = await storageService.getSignedUrl(findings["probabilities"]["structuralPath"])
-    if "circledPath" in findings["probabilities"]:
-      findings["probabilities"]["circledUrl"] = await storageService.getSignedUrl(findings["probabilities"]["circledPath"])
+    if findings.get("originalPath"):
+      findings["probabilities"]["originalUrl"] = await storageService.getSignedUrl(findings["originalPath"])
+    if findings.get("structuralPath"):
+      findings["probabilities"]["structuralUrl"] = await storageService.getSignedUrl(findings["structuralPath"])
+    if findings.get("circledPath"):
+      findings["probabilities"]["circledUrl"] = await storageService.getSignedUrl(findings["circledPath"])
+  if isinstance(findings, dict) and findings.get("topSlices"):
+    for s in findings["topSlices"]:
+      if "probabilities" not in s:
+        s["probabilities"] = {}
+      if s.get("gradCamPath"):
+        s["probabilities"]["gradCamUrl"] = await storageService.getSignedUrl(s["gradCamPath"])
+      if s.get("originalPath"):
+        s["probabilities"]["originalUrl"] = await storageService.getSignedUrl(s["originalPath"])
+      if s.get("structuralPath"):
+        s["probabilities"]["structuralUrl"] = await storageService.getSignedUrl(s["structuralPath"])
+      if s.get("circledPath"):
+        s["probabilities"]["circledUrl"] = await storageService.getSignedUrl(s["circledPath"])
   from models.patientModel import Patient
   from datetime import datetime, timezone
   patientMeta = None

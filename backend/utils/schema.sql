@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS "scans" (
   "fileFormat" VARCHAR(20),
   "storagePath" VARCHAR(500),
   "status" VARCHAR(20) DEFAULT 'pending',
+  "diagnosticType" VARCHAR(10) DEFAULT '3d',
   "linkedScanId" UUID,
   "errorMessage" TEXT,
   "processingStartedAt" TIMESTAMP WITH TIME ZONE,

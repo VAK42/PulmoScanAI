@@ -1,3 +1,4 @@
+import SimpleITK as sitk
 import numpy as np
 import tempfile
 import pydicom
@@ -18,6 +19,7 @@ from models.reportModel import Report
 from models.userModel import User
 from models.scanModel import Scan
 from core.config import settings
+topSlices2D = 5
 def runAsync(coro):
   try:
     loop = asyncio.get_event_loop()
@@ -29,6 +31,152 @@ def runAsync(coro):
     return loop.run_until_complete(coro)
   except RuntimeError:
     return asyncio.run(coro)
+def resolveTargetPath(extractDir, allFiles):
+  extensions = {os.path.splitext(f)[1].lower() for f in allFiles}
+  if extensions & {".dcm", ".mhd"}:
+    return extractDir, False
+  if extensions & {".png", ".jpg", ".jpeg"}:
+    return extractDir, True
+  return extractDir, False
+def collect2dFilesFromDir(dirPath):
+  supported = {".dcm", ".mhd", ".png", ".jpg", ".jpeg"}
+  files = []
+  for f in sorted(os.listdir(dirPath)):
+    if f.startswith("."):
+      continue
+    if os.path.splitext(f)[1].lower() in supported:
+      files.append(os.path.join(dirPath, f))
+  return files
+def loadMhdVolume(path):
+  img = sitk.ReadImage(path)
+  volumeNumpy = sitk.GetArrayFromImage(img).astype(np.float32)
+  spacing = np.array(img.GetSpacing()[::-1], dtype=np.float64)
+  origin = np.array(img.GetOrigin()[::-1], dtype=np.float64)
+  return volumeNumpy, spacing, origin
+def load2dSliceFromDcm(path):
+  ds = pydicom.dcmread(path)
+  rawPixel = ds.pixel_array.astype(np.float32)
+  slope = float(getattr(ds, "RescaleSlope", 1))
+  intercept = float(getattr(ds, "RescaleIntercept", 0))
+  huArray = rawPixel * slope + intercept
+  huMin, huMax = -1200, 600
+  sliceU8 = ((np.clip(huArray, huMin, huMax) - huMin) / (huMax - huMin) * 255).astype(np.uint8)
+  pixelSpacing = 1.0
+  if hasattr(ds, "PixelSpacing"):
+    try:
+      pixelSpacing = float(ds.PixelSpacing[0])
+    except Exception:
+      pass
+  origH, origW = rawPixel.shape[:2]
+  return sliceU8, pixelSpacing, origW
+def load2dSliceFromMhd(path):
+  img = sitk.ReadImage(path)
+  arr = sitk.GetArrayFromImage(img)
+  sliceArr = arr[0] if arr.ndim == 3 else arr
+  sliceArr = sliceArr.astype(np.float32)
+  sliceU8 = ((sliceArr - sliceArr.min()) / (sliceArr.max() - sliceArr.min() + 1e-6) * 255).astype(np.uint8)
+  spacing = img.GetSpacing()
+  pixelSpacing = float(spacing[0]) if spacing else 1.0
+  origW = sliceU8.shape[1]
+  return sliceU8, pixelSpacing, origW
+def load2dSliceFromImage(path):
+  rawPixel = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+  if rawPixel is None:
+    raise ValueError(f"Failed To Read Image: {path}")
+  rawPixel = rawPixel.astype(np.float32)
+  sliceU8 = ((rawPixel - rawPixel.min()) / (rawPixel.max() - rawPixel.min() + 1e-6) * 255).astype(np.uint8)
+  pixelSpacing = 1.0
+  origW = sliceU8.shape[1]
+  return sliceU8, pixelSpacing, origW
+def loadSlice2d(path):
+  ext = os.path.splitext(path)[1].lower()
+  if ext == ".dcm":
+    return load2dSliceFromDcm(path)
+  if ext == ".mhd":
+    return load2dSliceFromMhd(path)
+  return load2dSliceFromImage(path)
+def prepare2dInput(sliceU8, origW):
+  slice512 = cv2.resize(sliceU8, (512, 512))
+  sliceRgb512 = np.stack([slice512, slice512, slice512], axis=-1)
+  scaleToOrig = origW / 512
+  return slice512, sliceRgb512, scaleToOrig
+async def run2dPipelineOnSlice(sliceRgb512, scaleToOrig, pixelSpacing, scanId, noduleIndexOffset):
+  yoloDetections = inferenceService.runYOLODetection(sliceRgb512)
+  results = []
+  localIdx = 0
+  for det in yoloDetections:
+    x1, y1, x2, y2 = det["bbox2d"]
+    cx, cy = det["cx"], det["cy"]
+    pad = 10
+    H, W = sliceRgb512.shape[:2]
+    px1 = max(0, x1 - pad)
+    py1 = max(0, y1 - pad)
+    px2 = min(W, x2 + pad)
+    py2 = min(H, y2 + pad)
+    patch = sliceRgb512[py1:py2, px1:px2]
+    if patch.size == 0:
+      patch = sliceRgb512
+    patch224 = cv2.resize(patch, (224, 224))
+    efficientnetResult = inferenceService.runEfficientNet(patch224)
+    diameterMm = ((x2 - x1) * scaleToOrig) * pixelSpacing
+    predIdx = list(inferenceService.efficientnetLabels.values()).index(efficientnetResult["label"])
+    device = next(inferenceService.efficientnetInstance.parameters()).device
+    mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
+    imgNorm = (patch224.astype(np.float32) / 255.0 - mean) / mean
+    tensor = torch.from_numpy(imgNorm.transpose(2, 0, 1)).float().unsqueeze(0).to(device)
+    gradCam2d = gradCamService.generateGradCam(inferenceService.efficientnetInstance, tensor, targetClass=predIdx)
+    globalIdx = noduleIndexOffset + localIdx
+    gradCamPath = await gradCamService.saveGradCam2D(gradCam2d, patch224, scanId, suffix=f"_n{globalIdx}")
+    originalPath = await gradCamService.saveOriginalSlice2D(patch224, scanId, suffix=f"_n{globalIdx}")
+    riskLabel = "malignant" if efficientnetResult["label"] == "cancer" else "benign"
+    results.append({
+      "riskScore": efficientnetResult["probabilities"]["cancer"],
+      "riskLabel": riskLabel,
+      "diameterMm": float(diameterMm),
+      "detectionScore": det["detectionScore"],
+      "efficientnetLabel": efficientnetResult["label"],
+      "efficientnetCancer": efficientnetResult["probabilities"]["cancer"],
+      "efficientnetBenign": efficientnetResult["probabilities"]["benign"],
+      "efficientnetInfection": efficientnetResult["probabilities"]["infection"],
+      "efficientnetNormal": efficientnetResult["probabilities"]["normal"],
+      "bbox2d": det["bbox2d"],
+      "cx": cx,
+      "cy": cy,
+      "gradCamPath": gradCamPath,
+      "originalPath": originalPath,
+    })
+    localIdx += 1
+  return results
+async def buildFullSliceGradCam(sliceRgb512, scanId, nodules, suffix=""):
+  import numpy as np
+  import cv2
+  import torch
+  device = next(inferenceService.efficientnetInstance.parameters()).device
+  mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
+  gradCamFull = np.zeros((512, 512), dtype=np.float32)
+  if nodules:
+    for n in nodules:
+      x1, y1, x2, y2 = n["bbox2d"]
+      pad = 32
+      px1, py1 = max(0, int(x1-pad)), max(0, int(y1-pad))
+      px2, py2 = min(512, int(x2+pad)), min(512, int(y2+pad))
+      patch = sliceRgb512[py1:py2, px1:px2]
+      if patch.size == 0: continue
+      pw, ph = px2 - px1, py2 - py1
+      patch224 = cv2.resize(patch, (224, 224))
+      imgNorm = (patch224.astype(np.float32) / 255.0 - mean) / mean
+      tensor = torch.from_numpy(imgNorm.transpose(2,0,1)).float().unsqueeze(0).to(device)
+      predIdx = list(inferenceService.efficientnetLabels.values()).index(n["efficientnetLabel"])
+      patchHeatmap = gradCamService.generateGradCam(inferenceService.efficientnetInstance, tensor, targetClass=predIdx)
+      patchHeatmapResized = cv2.resize(patchHeatmap, (pw, ph))
+      gradCamFull[py1:py2, px1:px2] = np.maximum(gradCamFull[py1:py2, px1:px2], patchHeatmapResized)
+  gradCamPathFull = await gradCamService.saveGradCam2D(gradCamFull, sliceRgb512, scanId, suffix=suffix)
+  originalPathFull = await gradCamService.saveOriginalSlice2D(sliceRgb512, scanId, suffix=suffix)
+  structuralPath = await gradCamService.saveStructuralHighlight2D(sliceRgb512, scanId, suffix=suffix)
+  circledPath, circleCount = await gradCamService.saveCircledNodules2D(
+    gradCamFull, sliceRgb512, scanId, threshold=settings.cls_score_threshold, suffix=suffix
+  )
+  return gradCamPathFull, originalPathFull, structuralPath, circledPath
 @celeryApp.task(name="tasks.inferenceTask.inferScan", bind=True, max_retries=2)
 def inferScan(self, scanId: str):
   try:
@@ -69,19 +217,36 @@ async def inferScanAsync(scanId: str):
             async for chunk in resp.aiter_bytes():
               f.write(chunk)
       import zipfile
+      targetPath = localPath
+      is2dZip = False
       if localPath.lower().endswith(".zip"):
         extractDir = os.path.join(tmpDir, "extracted")
         os.makedirs(extractDir, exist_ok=True)
         with zipfile.ZipFile(localPath, "r") as zipRef:
           zipRef.extractall(extractDir)
         os.remove(localPath)
-        targetPath = extractDir
-      else:
-        targetPath = localPath
+        allFiles = [f for f in os.listdir(extractDir) if not f.startswith(".")]
+        resolvedDir, resolvedIs2d = resolveTargetPath(extractDir, allFiles)
+        targetPath = resolvedDir
+        is2dZip = resolvedIs2d
+      if scan.diagnosticType == "2d" and os.path.isdir(targetPath):
+        is2dZip = True
       isDir = os.path.isdir(targetPath)
-      if isDir:
+      ext = os.path.splitext(targetPath)[1].lower() if not isDir else ""
+      isMhd = ext == ".mhd"
+      isDcm = ext == ".dcm"
+      isNativeImage = ext in {".png", ".jpg", ".jpeg"}
+      isMhd3d = False
+      if isMhd:
+        img = sitk.ReadImage(targetPath)
+        isMhd3d = sitk.GetArrayFromImage(img).ndim == 3 and sitk.GetArrayFromImage(img).shape[0] > 1
+      is3dDir = isDir and not is2dZip
+      if (is3dDir or isMhd3d) and scan.diagnosticType != "2d":
         print(f"Executing 3D Volumetric DICOM Diagnostic Pipeline For Scan: {scanId}")
-        volumeNumpy, spacing, origin = preprocessService.loadVolume(targetPath)
+        if isMhd3d:
+          volumeNumpy, spacing, origin = loadMhdVolume(targetPath)
+        else:
+          volumeNumpy, spacing, origin = preprocessService.loadVolume(targetPath)
         preprocessed = preprocessService.preprocessVolume(volumeNumpy, spacing)
         detections, dims = inferenceService.runDetection(preprocessed)
         scan.volumeDepth = dims["depth"]
@@ -223,116 +388,82 @@ async def inferScanAsync(scanId: str):
         scan.status = "done"
         scan.processingFinishedAt = datetime.now(timezone.utc)
         await db.commit()
-      elif targetPath.lower().endswith(".dcm"):
+      elif is2dZip or isDcm or isMhd or isNativeImage:
         print(f"Executing 2D Pipeline (YOLOv8 + EfficientNet) For Scan: {scanId}")
-        ds = pydicom.dcmread(targetPath)
-        rawPixel = ds.pixel_array.astype(np.float32)
-        slope = float(getattr(ds, "RescaleSlope", 1))
-        intercept = float(getattr(ds, "RescaleIntercept", 0))
-        huArray = rawPixel * slope + intercept
-        huMin, huMax = -1200, 600
-        sliceU8 = ((np.clip(huArray, huMin, huMax) - huMin) / (huMax - huMin) * 255).astype(np.uint8)
-        slice512 = cv2.resize(sliceU8, (512, 512))
-        sliceRgb512 = np.stack([slice512, slice512, slice512], axis=-1)
-        pixelSpacing = 1.0
-        if hasattr(ds, "PixelSpacing"):
+        sliceFiles = collect2dFilesFromDir(targetPath) if is2dZip else [targetPath]
+        if is2dZip:
+          print(f"2D Zip: {len(sliceFiles)} Slice(s) Found")
+        perSliceResults = []
+        globalNoduleIdx = 0
+        for sliceIdx, slicePath in enumerate(sliceFiles):
           try:
-            pixelSpacing = float(ds.PixelSpacing[0])
-          except Exception:
-            pass
-        origH, origW = rawPixel.shape[:2]
-        scaleToOrig = origW / 512
-        yoloDetections = inferenceService.runYOLODetection(sliceRgb512)
-        print(f"YOLOv8: {len(yoloDetections)} Nodule(s) Detected")
+            sliceU8, pixelSpacing, origW = loadSlice2d(slicePath)
+          except Exception as eLoad:
+            print(f"Skipping Slice {sliceIdx} ({os.path.basename(slicePath)}): {eLoad}")
+            continue
+          slice512, sliceRgb512, scaleToOrig = prepare2dInput(sliceU8, origW)
+          sliceNodules = await run2dPipelineOnSlice(sliceRgb512, scaleToOrig, pixelSpacing, scanId, globalNoduleIdx)
+          globalNoduleIdx += len(sliceNodules)
+          if sliceNodules:
+            perSliceResults.append({
+              "sliceIdx": sliceIdx,
+              "slicePath": slicePath,
+              "sliceRgb512": sliceRgb512,
+              "pixelSpacing": pixelSpacing,
+              "scaleToOrig": scaleToOrig,
+              "nodules": sliceNodules,
+            })
+          print(f"Slice {sliceIdx + 1}/{len(sliceFiles)}: {len(sliceNodules)} Nodule(s) Detected")
+        if is2dZip and len(perSliceResults) > topSlices2D:
+          perSliceResults.sort(key=lambda s: len(s["nodules"]), reverse=True)
+          perSliceResults = perSliceResults[:topSlices2D]
+          perSliceResults.sort(key=lambda s: s["sliceIdx"])
+          print(f"Top {topSlices2D} Slices Selected By Nodule Count")
         nodules = []
         noduleRecords = []
-        for det in yoloDetections:
-          x1, y1, x2, y2 = det["bbox2d"]
-          cx, cy = det["cx"], det["cy"]
-          pad = 10
-          H, W = sliceRgb512.shape[:2]
-          px1 = max(0, x1 - pad)
-          py1 = max(0, y1 - pad)
-          px2 = min(W, x2 + pad)
-          py2 = min(H, y2 + pad)
-          patch = sliceRgb512[py1:py2, px1:px2]
-          if patch.size == 0:
-            patch = sliceRgb512
-          patch224 = cv2.resize(patch, (224, 224))
-          efficientnetResult = inferenceService.runEfficientNet(patch224)
-          diameterMm = ((x2 - x1) * scaleToOrig) * pixelSpacing
-          predIdx = list(inferenceService.efficientnetLabels.values()).index(efficientnetResult["label"])
-          device = next(inferenceService.efficientnetInstance.parameters()).device
-          mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
-          imgNorm = (patch224.astype(np.float32) / 255.0 - mean) / mean
-          tensor = torch.from_numpy(imgNorm.transpose(2, 0, 1)).float().unsqueeze(0).to(device)
-          gradCam2d = gradCamService.generateGradCam(inferenceService.efficientnetInstance, tensor, targetClass=predIdx)
-          noduleIdx = len(noduleRecords)
-          gradCamPath = runAsync(gradCamService.saveGradCam2D(gradCam2d, patch224, scanId, suffix=f"_n{noduleIdx}"))
-          originalPath = runAsync(gradCamService.saveOriginalSlice2D(patch224, scanId, suffix=f"_n{noduleIdx}"))
-          riskLabel = "malignant" if efficientnetResult["label"] == "cancer" else "benign"
-          noduleRecord = Nodule(
-            scanId=scanId,
-            bboxX1=x1, bboxY1=y1, bboxZ1=0,
-            bboxX2=x2, bboxY2=y2, bboxZ2=0,
-            centerXMm=float(cx * scaleToOrig * pixelSpacing),
-            centerYMm=float(cy * scaleToOrig * pixelSpacing),
-            centerZMm=0.0,
-            diameterMm=float(diameterMm),
-            detectionScore=det["detectionScore"],
-            riskScore=efficientnetResult["probabilities"]["cancer"],
-            riskLabel=riskLabel,
-            efficientnetLabel=efficientnetResult["label"],
-            efficientnetCancer=efficientnetResult["probabilities"]["cancer"],
-            efficientnetBenign=efficientnetResult["probabilities"]["benign"],
-            efficientnetInfection=efficientnetResult["probabilities"]["infection"],
-            efficientnetNormal=efficientnetResult["probabilities"]["normal"],
-          )
-          db.add(noduleRecord)
-          noduleRecords.append(noduleRecord)
-          nodules.append({
-            "riskScore": efficientnetResult["probabilities"]["cancer"],
-            "riskLabel": riskLabel,
-            "diameterMm": float(diameterMm),
-            "detectionScore": det["detectionScore"],
-            "efficientnetLabel": efficientnetResult["label"],
-            "efficientnetCancer": efficientnetResult["probabilities"]["cancer"],
-            "bbox2d": det["bbox2d"],
-            "gradCamPath": gradCamPath,
-            "originalPath": originalPath,
-          })
+        for sliceEntry in perSliceResults:
+          scaleToOrig = sliceEntry["scaleToOrig"]
+          pixelSpacing = sliceEntry["pixelSpacing"]
+          sliceIdx = sliceEntry["sliceIdx"]
+          for nod in sliceEntry["nodules"]:
+            x1, y1, x2, y2 = nod["bbox2d"]
+            noduleRecord = Nodule(
+              scanId=scanId,
+              bboxX1=x1, bboxY1=y1, bboxZ1=0,
+              bboxX2=x2, bboxY2=y2, bboxZ2=0,
+              centerXMm=float(nod["cx"] * scaleToOrig * pixelSpacing),
+              centerYMm=float(nod["cy"] * scaleToOrig * pixelSpacing),
+              centerZMm=float(sliceIdx),
+              diameterMm=nod["diameterMm"],
+              detectionScore=nod["detectionScore"],
+              riskScore=nod["riskScore"],
+              riskLabel=nod["riskLabel"],
+              efficientnetLabel=nod["efficientnetLabel"],
+              efficientnetCancer=nod["efficientnetCancer"],
+              efficientnetBenign=nod["efficientnetBenign"],
+              efficientnetInfection=nod["efficientnetInfection"],
+              efficientnetNormal=nod["efficientnetNormal"],
+            )
+            db.add(noduleRecord)
+            noduleRecords.append(noduleRecord)
+            nodules.append(nod)
         if not nodules:
           overallRisk = 0.0
           highestLabel = "normal"
-          findingsJson = {"is2D": False, "noduleCount": 0, "nodules": []}
+          findingsJson = {"is2D": True, "isZip": is2dZip, "noduleCount": 0, "nodules": [], "topSlices": []}
           doctorAdvice = reportService.generateDoctorAdvice([], patientMeta)
         else:
-          mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
-          device = next(inferenceService.efficientnetInstance.parameters()).device
-          imgNormFull = (sliceRgb512.astype(np.float32) / 255.0 - mean) / mean
-          tensorFull = torch.from_numpy(imgNormFull.transpose(2, 0, 1)).float().unsqueeze(0).to(device)
-          gradCamFull = gradCamService.generateGradCam(inferenceService.efficientnetInstance, tensorFull)
-          gradCamPathFull = runAsync(gradCamService.saveGradCam2D(gradCamFull, sliceRgb512, scanId))
-          originalPathFull = runAsync(gradCamService.saveOriginalSlice2D(sliceRgb512, scanId))
-          structuralPath = runAsync(gradCamService.saveStructuralHighlight2D(sliceRgb512, scanId))
-          circledPath, circleCount = runAsync(
-            gradCamService.saveCircledNodules2D(gradCamFull, sliceRgb512, scanId, threshold=settings.cls_score_threshold)
-          )
-          overallRisk = max((n["riskScore"] for n in nodules), default=0.0)
-          highestLabel = "malignant" if any(n["riskLabel"] == "malignant" for n in nodules) else "benign"
-          topNoduleProbs = {
-            "cancer": nodules[0]["efficientnetCancer"],
-            "benign": 1.0 - nodules[0]["efficientnetCancer"], 
-            "infection": 0.0,
-            "normal": 0.0
-          }
-          doctorAdvice = reportService.generateDoctorAdvice(nodules, patientMeta)
-          findingsJson = {
-            "is2D": True,
-            "yoloDetected": len(nodules),
-            "nodules": nodules,
-            "gradCamPath": gradCamPathFull,
-            "probabilities": {
+          topSlicesSummary = []
+          for sliceEntry in perSliceResults:
+            sliceSuffix = f"_s{sliceEntry['sliceIdx']}"
+            gradCamPathFull, originalPathFull, structuralPath, circledPath = await buildFullSliceGradCam(
+              sliceEntry["sliceRgb512"], scanId, sliceEntry["nodules"], suffix=sliceSuffix
+            )
+            topSlicesSummary.append({
+              "sliceIdx": sliceEntry["sliceIdx"],
+              "slicePath": sliceEntry["slicePath"],
+              "noduleCount": len(sliceEntry["nodules"]),
+              "nodules": sliceEntry["nodules"],
               "gradCamPath": gradCamPathFull,
               "gradCamUrl": gradCamPathFull,
               "originalPath": originalPathFull,
@@ -341,8 +472,29 @@ async def inferScanAsync(scanId: str):
               "structuralUrl": structuralPath,
               "circledPath": circledPath,
               "circledUrl": circledPath,
-              **topNoduleProbs
-            },
+              "probabilities": {
+                "cancer": sliceEntry["nodules"][0]["efficientnetCancer"],
+                "benign": 1.0 - sliceEntry["nodules"][0]["efficientnetCancer"],
+                "infection": 0.0,
+                "normal": 0.0,
+              },
+            })
+          overallRisk = max((n["riskScore"] for n in nodules), default=0.0)
+          highestLabel = "malignant" if any(n["riskLabel"] == "malignant" for n in nodules) else "benign"
+          doctorAdvice = reportService.generateDoctorAdvice(nodules, patientMeta)
+          findingsJson = {
+            "is2D": True,
+            "isZip": is2dZip,
+            "totalSlicesScanned": len(sliceFiles),
+            "topSlicesSelected": len(perSliceResults),
+            "yoloDetected": len(nodules),
+            "nodules": nodules,
+            "topSlices": topSlicesSummary,
+            "gradCamPath": topSlicesSummary[0]["gradCamPath"] if topSlicesSummary else None,
+            "originalPath": topSlicesSummary[0]["originalPath"] if topSlicesSummary else None,
+            "structuralPath": topSlicesSummary[0]["structuralPath"] if topSlicesSummary else None,
+            "circledPath": topSlicesSummary[0]["circledPath"] if topSlicesSummary else None,
+            "probabilities": topSlicesSummary[0]["probabilities"] if topSlicesSummary else {},
           }
         reportRecord = Report(
           scanId=scanId,
@@ -372,7 +524,7 @@ async def inferScanAsync(scanId: str):
         scan.processingFinishedAt = datetime.now(timezone.utc)
         await db.commit()
       else:
-        raise ValueError("Unsupported Diagnostic Data Structure - Pure DICOM Only!")
+        raise ValueError("Unsupported Diagnostic Data Structure - Accepted: dcm, mhd, png, jpg, jpeg, zip!")
     finally:
       import shutil
       if os.path.exists(tmpDir):

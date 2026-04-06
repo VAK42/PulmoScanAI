@@ -56,6 +56,7 @@ function UploadContent() {
       const formData = new FormData();
       formData.append("file", selectedFile);
       formData.append("patientId", selectedPatientId);
+      formData.append("diagnosticType", scanType);
       const result = await uploadScan(formData);
       router.push(`/result/${result.scanId}`);
     } catch (err: unknown) {

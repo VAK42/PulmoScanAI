@@ -4,6 +4,7 @@ import tempfile
 import torch
 import os
 from services import storageService
+from core.config import settings
 def generateGradCam(model, patchTensor: torch.Tensor, targetClass: int = 1) -> np.ndarray:
   activations = {}
   gradients = {}
@@ -113,7 +114,7 @@ async def saveOriginalSlice2D(originalSliceRgb: np.ndarray, scanId: str, suffix:
   os.remove(localPath)
   os.rmdir(tmpDir)
   return storagePath
-async def saveStructuralHighlight2D(originalSliceRgb: np.ndarray, scanId: str) -> str:
+async def saveStructuralHighlight2D(originalSliceRgb: np.ndarray, scanId: str, suffix: str = "") -> str:
   import cv2
   import numpy as np
   gray = cv2.cvtColor(originalSliceRgb, cv2.COLOR_RGB2GRAY)
@@ -123,7 +124,7 @@ async def saveStructuralHighlight2D(originalSliceRgb: np.ndarray, scanId: str) -
   mag = cv2.normalize(mag, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
   structural = cv2.applyColorMap(mag, cv2.COLORMAP_BONE)
   tmpDir = tempfile.mkdtemp()
-  filename = f"structural2d{scanId}.png"
+  filename = f"structural2d{scanId}{suffix}.png"
   localPath = os.path.join(tmpDir, filename)
   cv2.imwrite(localPath, cv2.cvtColor(structural, cv2.COLOR_RGB2BGR))
   storagePath = f"gradcam/{scanId}/2d/structural/{filename}"
@@ -131,7 +132,7 @@ async def saveStructuralHighlight2D(originalSliceRgb: np.ndarray, scanId: str) -
   os.remove(localPath)
   os.rmdir(tmpDir)
   return storagePath
-async def saveCircledNodules2D(gradCamMap: np.ndarray, originalSliceRgb: np.ndarray, scanId: str, threshold: float = 0.55) -> tuple[str, int]:
+async def saveCircledNodules2D(gradCamMap: np.ndarray, originalSliceRgb: np.ndarray, scanId: str, threshold: float = 0.55, suffix: str = "") -> tuple[str, int]:
   import cv2
   import numpy as np
   highlight = originalSliceRgb.copy()
@@ -142,12 +143,13 @@ async def saveCircledNodules2D(gradCamMap: np.ndarray, originalSliceRgb: np.ndar
     (x, y), radius = cv2.minEnclosingCircle(cnt)
     center = (int(x), int(y))
     radius = int(radius)
-    if radius > 5:
+    area = cv2.contourArea(cnt)
+    if radius > settings.cls_circle_min_radius and area > settings.cls_circle_min_area:
       cv2.circle(highlight, center, radius + 2, (0, 255, 255), 1)
       cv2.circle(highlight, center, 1, (0, 255, 255), -1)
       circle_count += 1
   tmpDir = tempfile.mkdtemp()
-  filename = f"circled2d{scanId}.png"
+  filename = f"circled2d{scanId}{suffix}.png"
   localPath = os.path.join(tmpDir, filename)
   cv2.imwrite(localPath, cv2.cvtColor(highlight, cv2.COLOR_RGB2BGR))
   storagePath = f"gradcam/{scanId}/2d/circled/{filename}"

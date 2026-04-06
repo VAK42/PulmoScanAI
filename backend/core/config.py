@@ -7,7 +7,9 @@ class Settings(BaseSettings):
   refresh_token_expire_days: int
   det_score_threshold: float
   cls_score_threshold: float
+  cls_circle_min_radius: int
   supabase_service_key: str
+  cls_circle_min_area: int
   gmail_sender_email: str
   payos_checksum_key: str
   det_pre_nms_top_k: int
