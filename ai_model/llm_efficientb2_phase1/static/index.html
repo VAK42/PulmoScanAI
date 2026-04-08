@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lung AI — Hỗ trợ đọc phim phổi</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ── RESET & BASE ── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #080d1a;
+    --surface:  #0e1525;
+    --card:     #131d30;
+    --border:   #1e2d48;
+    --accent:   #00c4b4;
+    --accent2:  #0088ff;
+    --warn:     #ff6b3d;
+    --ok:       #34d399;
+    --text:     #c8d6ef;
+    --muted:    #5a7096;
+    --mono:     'JetBrains Mono', monospace;
+    --sans:     'DM Sans', sans-serif;
+  }
+
+  html, body { height: 100%; overflow: hidden; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 28px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .logo {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+  header h1 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: #fff;
+  }
+  header .subtitle {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+  .mock-badge {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: #2a1a00;
+    color: #f59e0b;
+    border: 1px solid #78350f;
+    display: none;
+  }
+  .mock-badge.visible { display: block; }
+
+  .status-dot {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .status-dot span {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 6px var(--ok);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* ── MAIN LAYOUT ── */
+  main {
+    display: grid;
+    grid-template-columns: 400px 1fr;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* ── LEFT PANEL ── */
+  .left-panel {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  /* Upload zone */
+  .upload-zone {
+    margin: 20px;
+    border: 1.5px dashed var(--border);
+    border-radius: 12px;
+    padding: 28px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    background: var(--card);
+  }
+  .upload-zone:hover,
+  .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: #0e2030;
+  }
+  .upload-zone input {
+    position: absolute; inset: 0;
+    opacity: 0; cursor: pointer; width: 100%;
+  }
+  .upload-icon { font-size: 28px; margin-bottom: 8px; }
+  .upload-zone p {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .upload-zone strong { color: var(--text); }
+
+  /* Image viewer */
+  .image-viewer {
+    margin: 0 20px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #000;
+    position: relative;
+    display: none;
+    aspect-ratio: 1;
+  }
+  .image-viewer.visible { display: block; }
+  .image-viewer img {
+    width: 100%; height: 100%;
+    object-fit: contain;
+  }
+  .image-tabs {
+    display: flex;
+    gap: 6px;
+    margin: 10px 20px 0;
+    display: none;
+  }
+  .image-tabs.visible { display: flex; }
+  .tab-btn {
+    padding: 5px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 11px;
+    font-family: var(--mono);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .tab-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: #001f2a;
+  }
+
+  /* Result card */
+  .result-card {
+    margin: 16px 20px 20px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    display: none;
+  }
+  .result-card.visible { display: block; }
+
+  .result-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .label-badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 4px 10px;
+    border-radius: 6px;
+    text-transform: uppercase;
+  }
+  .label-badge.cancer    { background: #2a0a0a; color: #f87171; border: 1px solid #7f1d1d; }
+  .label-badge.benign    { background: #0a1a2a; color: #60a5fa; border: 1px solid #1e3a5f; }
+  .label-badge.infection { background: #1a1000; color: #fbbf24; border: 1px solid #78350f; }
+  .label-badge.normal    { background: #0a1a10; color: #34d399; border: 1px solid #064e3b; }
+
+  .confidence-val {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .confidence-val small {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .prob-bars { display: flex; flex-direction: column; gap: 8px; }
+  .prob-row {
+    display: grid;
+    grid-template-columns: 80px 1fr 50px;
+    gap: 8px;
+    align-items: center;
+  }
+  .prob-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .prob-bar-track {
+    height: 6px;
+    background: var(--border);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  .prob-bar-fill {
+    height: 100%;
+    border-radius: 99px;
+    transition: width 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .prob-bar-fill.cancer    { background: linear-gradient(90deg, #dc2626, #f87171); }
+  .prob-bar-fill.benign    { background: linear-gradient(90deg, #2563eb, #60a5fa); }
+  .prob-bar-fill.infection { background: linear-gradient(90deg, #d97706, #fbbf24); }
+  .prob-bar-fill.normal    { background: linear-gradient(90deg, #059669, #34d399); }
+  .prob-pct {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-align: right;
+    color: var(--text);
+  }
+
+  .result-meta {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 16px;
+  }
+  .meta-item { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .meta-item strong { display: block; color: var(--text); font-size: 12px; }
+
+  /* Skeleton loader */
+  .skeleton {
+    background: linear-gradient(90deg, var(--card) 25%, var(--border) 50%, var(--card) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.2s infinite;
+    border-radius: 6px;
+  }
+  @keyframes shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+
+  /* ── RIGHT PANEL (CHAT) ── */
+  .right-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg);
+  }
+
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    scroll-behavior: smooth;
+  }
+
+  /* Empty state */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    gap: 12px;
+    color: var(--muted);
+    text-align: center;
+  }
+  .empty-state .icon { font-size: 40px; margin-bottom: 8px; }
+  .empty-state h3 { font-size: 15px; color: var(--text); font-weight: 500; }
+  .empty-state p { font-size: 13px; line-height: 1.6; max-width: 300px; }
+
+  /* Message bubbles */
+  .msg {
+    display: flex;
+    gap: 10px;
+    animation: fadeUp 0.3s ease;
+    max-width: 760px;
+  }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .msg.user { flex-direction: row-reverse; align-self: flex-end; }
+
+  .msg-avatar {
+    width: 30px; height: 30px;
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  .msg.ai .msg-avatar   { background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+  .msg.user .msg-avatar { background: var(--card); border: 1px solid var(--border); }
+
+  .msg-bubble {
+    padding: 12px 16px;
+    border-radius: 12px;
+    font-size: 13.5px;
+    line-height: 1.7;
+    max-width: 660px;
+  }
+  .msg.ai .msg-bubble {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-top-left-radius: 4px;
+  }
+  .msg.user .msg-bubble {
+    background: #0a2240;
+    border: 1px solid #1a4060;
+    border-top-right-radius: 4px;
+    color: #a8d4f0;
+  }
+
+  /* Markdown-like formatting trong bubble */
+  .msg-bubble strong { color: #fff; font-weight: 600; }
+  .msg-bubble em { color: var(--accent); font-style: normal; }
+  .msg-bubble h1, .msg-bubble h2, .msg-bubble h3 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    margin: 10px 0 4px;
+  }
+  .msg-bubble p { margin-bottom: 8px; }
+  .msg-bubble p:last-child { margin-bottom: 0; }
+  .msg-bubble ul { padding-left: 16px; margin: 6px 0; }
+  .msg-bubble li { margin-bottom: 4px; }
+  .msg-bubble code {
+    font-family: var(--mono);
+    font-size: 11px;
+    background: var(--bg);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--accent);
+  }
+
+  /* Typing indicator */
+  .typing-indicator {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    animation: fadeUp 0.3s ease;
+  }
+  .typing-indicator.visible { display: flex; }
+  .typing-dots {
+    display: flex;
+    gap: 4px;
+    padding: 10px 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    border-top-left-radius: 4px;
+  }
+  .typing-dots span {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--muted);
+    animation: bounce 1.2s infinite;
+  }
+  .typing-dots span:nth-child(2) { animation-delay: 0.15s; }
+  .typing-dots span:nth-child(3) { animation-delay: 0.30s; }
+  @keyframes bounce {
+    0%, 60%, 100% { transform: translateY(0); }
+    30% { transform: translateY(-5px); background: var(--accent); }
+  }
+
+  /* ── CHAT INPUT ── */
+  .chat-input-area {
+    padding: 16px 32px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .disclaimer {
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    margin-bottom: 10px;
+  }
+  .disclaimer em { color: var(--warn); font-style: normal; }
+
+  .input-row {
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+  }
+  textarea {
+    flex: 1;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13.5px;
+    resize: none;
+    outline: none;
+    line-height: 1.5;
+    min-height: 44px;
+    max-height: 120px;
+    transition: border-color 0.15s;
+  }
+  textarea:focus { border-color: var(--accent); }
+  textarea::placeholder { color: var(--muted); }
+  textarea:disabled { opacity: 0.5; }
+
+  .send-btn {
+    width: 44px; height: 44px;
+    border-radius: 10px;
+    border: none;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff;
+    font-size: 17px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: opacity 0.15s, transform 0.1s;
+    flex-shrink: 0;
+  }
+  .send-btn:hover { opacity: 0.88; }
+  .send-btn:active { transform: scale(0.94); }
+  .send-btn:disabled { opacity: 0.3; cursor: not-allowed; transform: none; }
+
+  /* Quick suggestions */
+  .suggestions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    display: none;
+  }
+  .suggestions.visible { display: flex; }
+  .suggestion-btn {
+    padding: 5px 12px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: var(--sans);
+  }
+  .suggestion-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">🫁</div>
+  <div>
+    <h1>Lung AI Diagnostic Assistant</h1>
+    <div class="subtitle">Hỗ trợ đọc phim phổi · EfficientNet-B4 + Claude</div>
+  </div>
+  <div class="mock-badge" id="mockBadge">⚠ MOCK MODE</div>
+  <div class="status-dot" id="statusDot">
+    <span></span> Hệ thống sẵn sàng
+  </div>
+</header>
+
+<!-- MAIN -->
+<main>
+
+  <!-- LEFT: UPLOAD + RESULTS -->
+  <div class="left-panel">
+
+    <!-- Upload zone -->
+    <div class="upload-zone" id="uploadZone">
+      <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.bmp,.tiff,.webp">
+      <div class="upload-icon">📂</div>
+      <p><strong>Kéo thả hoặc click để chọn ảnh</strong><br>
+         PNG, JPG, BMP, TIFF<br>
+         X-quang ngực hoặc lát cắt CT</p>
+    </div>
+
+    <!-- Image tabs -->
+    <div class="image-tabs" id="imageTabs">
+      <button class="tab-btn active" onclick="showTab('original')">Ảnh gốc</button>
+      <button class="tab-btn" onclick="showTab('gradcam')" id="gradcamTab">GradCAM</button>
+    </div>
+
+    <!-- Image viewer -->
+    <div class="image-viewer" id="imageViewer">
+      <img id="displayedImage" src="" alt="Ảnh phổi">
+    </div>
+
+    <!-- Result card -->
+    <div class="result-card" id="resultCard">
+      <div class="result-label">
+        <span class="label-badge" id="labelBadge">—</span>
+        <div>
+          <div class="confidence-val" id="confidenceVal">—<small> confidence</small></div>
+        </div>
+      </div>
+      <div class="prob-bars" id="probBars"></div>
+      <div class="result-meta" id="resultMeta"></div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT: CHAT -->
+  <div class="right-panel">
+    <div class="chat-messages" id="chatMessages">
+      <div class="empty-state" id="emptyState">
+        <div class="icon">🔬</div>
+        <h3>Chờ ảnh phổi</h3>
+        <p>Upload ảnh X-quang hoặc CT scan để model phân tích và AI sinh báo cáo tự động.</p>
+      </div>
+    </div>
+
+    <!-- Typing -->
+    <div class="typing-indicator" id="typingIndicator" style="padding: 0 32px 12px; display: none;">
+      <div class="msg-avatar" style="background: linear-gradient(135deg, #00c4b4, #0088ff); width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:14px;">🤖</div>
+      <div class="typing-dots"><span></span><span></span><span></span></div>
+    </div>
+
+    <div class="chat-input-area">
+      <div class="disclaimer">
+        ⚠️ <em>Đây là công cụ hỗ trợ sàng lọc — không thay thế chẩn đoán lâm sàng của bác sĩ.</em>
+      </div>
+
+      <!-- Quick suggestions -->
+      <div class="suggestions" id="suggestions">
+        <button class="suggestion-btn" onclick="sendSuggestion(this)">Khả năng di căn?</button>
+        <button class="suggestion-btn" onclick="sendSuggestion(this)">Cần làm thêm xét nghiệm gì?</button>
+        <button class="suggestion-btn" onclick="sendSuggestion(this)">GradCAM có đáng tin không?</button>
+        <button class="suggestion-btn" onclick="sendSuggestion(this)">So sánh cancer vs benign</button>
+      </div>
+
+      <div class="input-row">
+        <textarea
+          id="chatInput"
+          placeholder="Upload ảnh trước để bắt đầu hỏi bác sĩ AI..."
+          rows="1"
+          disabled
+          onkeydown="handleKey(event)"
+          oninput="autoResize(this)"
+        ></textarea>
+        <button class="send-btn" id="sendBtn" onclick="sendMessage()" disabled title="Gửi (Enter)">
+          ➤
+        </button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ──────────────────────────────────────────────
+// STATE
+// ──────────────────────────────────────────────
+let sessionId = null;
+let originalImageUrl = null;
+let gradcamImageUrl = null;
+let activeTab = 'original';
+let isLoading = false;
+
+const API = '';  // same origin; nếu dev khác port: 'http://localhost:8000'
+
+// ──────────────────────────────────────────────
+// UPLOAD
+// ──────────────────────────────────────────────
+const uploadZone = document.getElementById('uploadZone');
+const fileInput  = document.getElementById('fileInput');
+
+uploadZone.addEventListener('dragover', e => {
+  e.preventDefault();
+  uploadZone.classList.add('drag-over');
+});
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) processFile(file);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files[0]) processFile(fileInput.files[0]);
+});
+
+async function processFile(file) {
+  if (isLoading) return;
+  isLoading = true;
+  setStatus('Đang phân tích...');
+
+  // Preview ảnh gốc ngay lập tức
+  originalImageUrl = URL.createObjectURL(file);
+  gradcamImageUrl = null;
+  showImage(originalImageUrl);
+  document.getElementById('imageViewer').classList.add('visible');
+  document.getElementById('imageTabs').classList.add('visible');
+  document.getElementById('gradcamTab').style.opacity = '0.4';
+
+  // Reset chat
+  clearChat();
+  showTyping(true);
+
+  // Reset result card với skeleton
+  showResultSkeleton();
+
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const res = await fetch(`${API}/analyze`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Lỗi server');
+    }
+
+    const data = await res.json();
+    sessionId = data.session_id;
+
+    // Mock badge
+    if (data.mock_mode) {
+      document.getElementById('mockBadge').classList.add('visible');
+    }
+
+    // Hiển thị GradCAM nếu có
+    if (data.gradcam_b64) {
+      gradcamImageUrl = 'data:image/png;base64,' + data.gradcam_b64;
+      document.getElementById('gradcamTab').style.opacity = '1';
+    }
+
+    // Render kết quả
+    renderResult(data);
+
+    // Bật chat
+    document.getElementById('chatInput').disabled = false;
+    document.getElementById('sendBtn').disabled = false;
+    document.getElementById('chatInput').placeholder = 'Hỏi về ca bệnh này...';
+    document.getElementById('suggestions').classList.add('visible');
+
+    // Thêm báo cáo vào chat
+    showTyping(false);
+    addMessage('ai', data.report);
+    setStatus('Sẵn sàng');
+
+  } catch (err) {
+    showTyping(false);
+    addMessage('ai', `❌ **Lỗi:** ${err.message}`);
+    setStatus('Lỗi — thử lại');
+    console.error(err);
+  }
+
+  isLoading = false;
+  fileInput.value = '';
+}
+
+// ──────────────────────────────────────────────
+// RESULT RENDERING
+// ──────────────────────────────────────────────
+function showResultSkeleton() {
+  const card = document.getElementById('resultCard');
+  card.classList.add('visible');
+  card.innerHTML = `
+    <div class="skeleton" style="height:24px; width:60%; margin-bottom:16px;"></div>
+    <div class="skeleton" style="height:8px; margin-bottom:8px;"></div>
+    <div class="skeleton" style="height:8px; margin-bottom:8px; width:80%;"></div>
+    <div class="skeleton" style="height:8px; width:70%;"></div>
+  `;
+}
+
+function renderResult(data) {
+  const card = document.getElementById('resultCard');
+  card.innerHTML = `
+    <div class="result-label">
+      <span class="label-badge ${data.label}" id="labelBadge">${labelVI(data.label)}</span>
+      <div>
+        <div class="confidence-val">${(data.confidence * 100).toFixed(1)}%<small> confidence</small></div>
+      </div>
+    </div>
+    <div class="prob-bars" id="probBars"></div>
+    <div class="result-meta" id="resultMeta"></div>
+  `;
+  card.classList.add('visible');
+
+  // Probability bars
+  const probs = data.probabilities;
+  const bars = document.getElementById('probBars');
+  const order = ['cancer','benign','infection','normal'];
+  order.forEach(l => {
+    const pct = (probs[l] * 100).toFixed(1);
+    const row = document.createElement('div');
+    row.className = 'prob-row';
+    row.innerHTML = `
+      <div class="prob-label">${labelVI(l)}</div>
+      <div class="prob-bar-track">
+        <div class="prob-bar-fill ${l}" style="width:0%"></div>
+      </div>
+      <div class="prob-pct">${pct}%</div>
+    `;
+    bars.appendChild(row);
+    // Animate bar
+    setTimeout(() => {
+      row.querySelector('.prob-bar-fill').style.width = pct + '%';
+    }, 50);
+  });
+
+  // Meta
+  document.getElementById('resultMeta').innerHTML = `
+    <div class="meta-item">
+      <strong>${data.num_slices}</strong>lát cắt
+    </div>
+    <div class="meta-item">
+      <strong>${data.inference_time_ms}ms</strong>inference
+    </div>
+    <div class="meta-item">
+      <strong>${data.top_slices?.slice(0,2).join(', ') || '—'}</strong>top slice
+    </div>
+  `;
+}
+
+function labelVI(l) {
+  return { cancer: 'Ung thư', benign: 'Lành tính', infection: 'Nhiễm trùng', normal: 'Bình thường' }[l] || l;
+}
+
+// ──────────────────────────────────────────────
+// IMAGE TABS
+// ──────────────────────────────────────────────
+function showTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('.tab-btn').forEach((b, i) => {
+    b.classList.toggle('active', ['original','gradcam'][i] === tab);
+  });
+  if (tab === 'original' && originalImageUrl) showImage(originalImageUrl);
+  if (tab === 'gradcam' && gradcamImageUrl)   showImage(gradcamImageUrl);
+}
+
+function showImage(url) {
+  document.getElementById('displayedImage').src = url;
+}
+
+// ──────────────────────────────────────────────
+// CHAT
+// ──────────────────────────────────────────────
+async function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const msg = input.value.trim();
+  if (!msg || !sessionId || isLoading) return;
+
+  input.value = '';
+  input.style.height = '';
+  isLoading = true;
+
+  addMessage('user', msg);
+  showTyping(true);
+  scrollToBottom();
+
+  try {
+    const res = await fetch(`${API}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId, message: msg }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Lỗi server');
+    }
+
+    const data = await res.json();
+    showTyping(false);
+    addMessage('ai', data.reply);
+
+  } catch (err) {
+    showTyping(false);
+    addMessage('ai', `❌ Lỗi: ${err.message}`);
+  }
+
+  isLoading = false;
+  scrollToBottom();
+}
+
+function sendSuggestion(btn) {
+  document.getElementById('chatInput').value = btn.textContent;
+  sendMessage();
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+}
+
+function autoResize(el) {
+  el.style.height = '';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+// ──────────────────────────────────────────────
+// MESSAGE RENDERING
+// ──────────────────────────────────────────────
+function addMessage(role, text) {
+  const container = document.getElementById('chatMessages');
+
+  // Xóa empty state nếu còn
+  const empty = document.getElementById('emptyState');
+  if (empty) empty.remove();
+
+  const msg = document.createElement('div');
+  msg.className = `msg ${role}`;
+
+  const avatar = document.createElement('div');
+  avatar.className = 'msg-avatar';
+  avatar.textContent = role === 'ai' ? '🤖' : '👨‍⚕️';
+
+  const bubble = document.createElement('div');
+  bubble.className = 'msg-bubble';
+  bubble.innerHTML = renderMarkdown(text);
+
+  msg.appendChild(avatar);
+  msg.appendChild(bubble);
+  container.appendChild(msg);
+  scrollToBottom();
+}
+
+function renderMarkdown(text) {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+    .replace(/^[-•] (.+)$/gm, '<li>$1</li>')
+    .replace(/<li>/g, '<ul><li>').replace(/<\/li>(?![\s\S]*<li>)/g, '</li></ul>')
+    .replace(/`(.+?)`/g, '<code>$1</code>')
+    .split('\n\n').map(p => p.startsWith('<') ? p : `<p>${p}</p>`).join('\n');
+}
+
+function clearChat() {
+  const container = document.getElementById('chatMessages');
+  container.innerHTML = '';
+  document.getElementById('suggestions').classList.remove('visible');
+  document.getElementById('chatInput').disabled = true;
+  document.getElementById('sendBtn').disabled = true;
+  document.getElementById('chatInput').placeholder = 'Upload ảnh trước để bắt đầu...';
+}
+
+// ──────────────────────────────────────────────
+// HELPERS
+// ──────────────────────────────────────────────
+function showTyping(visible) {
+  const t = document.getElementById('typingIndicator');
+  t.style.display = visible ? 'flex' : 'none';
+  if (visible) scrollToBottom();
+}
+
+function scrollToBottom() {
+  const c = document.getElementById('chatMessages');
+  requestAnimationFrame(() => c.scrollTop = c.scrollHeight);
+}
+
+function setStatus(msg) {
+  document.getElementById('statusDot').innerHTML =
+    `<span></span> ${msg}`;
+}
+
+// ──────────────────────────────────────────────
+// INIT — kiểm tra health
+// ──────────────────────────────────────────────
+(async () => {
+  try {
+    const res = await fetch(`${API}/health`);
+    const data = await res.json();
+    if (data.mock_mode) {
+      document.getElementById('mockBadge').classList.add('visible');
+      setStatus('MOCK MODE — không cần GPU');
+    }
+  } catch {
+    setStatus('Không kết nối được server');
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+path: /media/truong/01DBB45ECE0C4E00/dl/yolov8_detect_lung/yolo_augmented
+train: images/train
+val: /media/truong/01DBB45ECE0C4E00/dl/yolov8_detect_lung/yolo_dataset/images/val
+
+nc: 1
+names:
+  0: nodule

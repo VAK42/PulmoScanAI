@@ -1,0 +1,26 @@
+-- Bucket Policies
+DROP POLICY IF EXISTS "scans" ON storage.objects;
+CREATE POLICY "scans" ON storage.objects 
+AS PERMISSIVE 
+FOR ALL 
+TO service_role, anon, authenticated 
+USING (bucket_id = 'scans') 
+WITH CHECK (bucket_id = 'scans');
+
+DROP POLICY IF EXISTS "reports" ON storage.objects;
+CREATE POLICY "reports" ON storage.objects 
+AS PERMISSIVE 
+FOR ALL 
+TO service_role, anon, authenticated 
+USING (bucket_id = 'reports') 
+WITH CHECK (bucket_id = 'reports');
+
+-- Drop All Tables
+DO $$
+DECLARE r RECORD;
+BEGIN
+FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public')
+LOOP
+EXECUTE 'DROP TABLE IF EXISTS public.' || quote_ident(r.tablename) || ' CASCADE;';
+END LOOP;
+END $$;
