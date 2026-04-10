@@ -1,0 +1,6 @@
+path: /media/truong/01DBB45ECE0C4E00/dl/yolo_xquang_fixed/data/jsrt_yolo
+train: images/train
+val: images/val
+
+names:
+  0: lung_nodule

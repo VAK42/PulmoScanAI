@@ -43,14 +43,13 @@ async def generalExceptionHandler(request: Request, exc: Exception):
 
 @app.on_event("startup")
 async def startup():
-  # try:
-  #   from services.inferenceService import loadModel, loadEfficientNet, loadYOLO
-  #   loadModel()
-  #   loadEfficientNet()
-  #   loadYOLO()
-  # except Exception as e:
-  # print(f"Startup Model Loading Error: {e}")
-  print(f"Startup Model Loading Error:")
+  try:
+    from services.inferenceService import loadModel, loadEfficientNet, loadYOLO
+    loadModel()
+    loadEfficientNet()
+    loadYOLO()
+  except Exception as e:
+    print(f"Startup Model Loading Error: {e}")
 
 
 @app.get("/")
